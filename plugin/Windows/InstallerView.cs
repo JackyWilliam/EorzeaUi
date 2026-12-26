@@ -21,6 +21,7 @@ using Category = Dalamud.Interface.Internal.PluginCategoryManager.CategoryKind;
 using Condition = Dalamud.Interface.Internal.PluginCategoryManager.CategoryInfo.AppearCondition;
 using Filter = Dalamud.Interface.Internal.Windows.PluginInstaller.PluginInstallerWindow.InstalledPluginListFilter;
 using Group = Dalamud.Interface.Internal.PluginCategoryManager.GroupKind;
+using Sort = Dalamud.Interface.Internal.Windows.PluginInstaller.PluginInstallerWindow.PluginSortKind;
 using Status = Dalamud.Interface.Internal.Windows.PluginInstaller.PluginInstallerWindow.OperationStatus;
 
 namespace EorzeaUi.Windows;
@@ -28,7 +29,7 @@ namespace EorzeaUi.Windows;
 // 插件安装器：左边分类，中间紧凑列表，右边是选中插件的详情。原版点开一个插件就把整个列表往下推，
 // 按钮藏在展开的内容里；这里列表不动，操作固定在右上方。
 // 数据收集、安装、更新、启用、删除、右键菜单和弹窗全部调用原窗口的方法，不另写一套。
-internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, QuickSearch quick)
+internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, QuickSearch quick, Options options, Action save)
 {
     private readonly record struct Row(LocalPlugin? Local, RemotePluginManifest? Remote, AvailablePluginUpdate? Update, string Repo)
     {
@@ -41,7 +42,8 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
     private readonly WaitDialog wait = new(window, art);
     private string? selected, target;
     private int picture;
-    private bool scrollToTop;
+    private bool scrollToTop, typeAgain, grouped;
+    private HashSet<(string, bool)>? running;
 
     private static float Scale => ImGuiHelpers.GlobalScale;
     private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
@@ -98,6 +100,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
 
     private void Body()
     {
+        FollowGrouping();
         var group = Categories.CurrentGroupKind; var category = Categories.CurrentCategoryKind;
         var profiles = group == Group.Installed && category == Category.PluginProfiles;
         Toolbar(group, profiles);
@@ -134,9 +137,14 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         var room = ImGui.GetContentRegionAvail().X;
         using (ImRaii.Disabled(profiles))
         {
-            ImGui.SetNextItemWidth(plain ? room : room - sort - filter - style.ItemSpacing.X * 2);
+            var width = plain ? room : room - sort - filter - style.ItemSpacing.X * 2;
+            var clear = !profiles && window.searchText.Length > 0 ? ClearButton(width) : null;
+            // 清空之后接着能打字，不用再点一次输入框
+            if (typeAgain) { ImGui.SetKeyboardFocusHere(); typeAgain = false; }
+            ImGui.SetNextItemWidth(width);
             var changed = ImGui.InputTextWithHint("##search", group == Group.Changelog ? "搜索日志" : "搜索插件名称、作者或简介", ref window.searchText, 256, ImGuiInputTextFlags.AutoSelectAll);
             if (ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape)) window.ClearSearch(); else if (changed) window.ApplySearchChange();
+            clear?.Invoke();
         }
         if (plain) return;
         ImGui.SameLine(); window.DrawPluginSortSelector(sort);
@@ -147,8 +155,45 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         window.DrawPluginFilterPopup();
         ImGui.Separator();
         // 原版要到“卫月设置 → 插件”里才能改，那里叫“使用库分类”
-        var grouped = Config.UseSoilPluginManager;
-        if (ImGui.Checkbox("按来源仓库分组", ref grouped)) { Config.UseSoilPluginManager = grouped; Config.QueueSave(); }
+        if (ImGui.Checkbox("按来源仓库分组", ref grouped))
+        {
+            options.Grouped = grouped; options.DalamudGrouped = Config.UseSoilPluginManager = grouped;
+            Config.QueueSave(); save();
+        }
+    }
+
+    private void FollowGrouping()
+    {
+        var theirs = Config.UseSoilPluginManager;
+        if (options.DalamudGrouped != theirs)
+        {
+            if (options.DalamudGrouped is not null) options.Grouped = theirs;
+            options.DalamudGrouped = theirs; save();
+        }
+        grouped = options.Grouped;
+    }
+
+    // 搜索框右端的小叉。点击区要赶在输入框之前放：ImGui 里先放的先收到点击，反过来点叉就成了点进输入框。
+    // 图案要等输入框画完才能画上去，所以交给调用方在后面执行。
+    private Action ClearButton(float width)
+    {
+        var from = ImGui.GetCursorScreenPos(); var side = ImGui.GetFrameHeight(); var corner = from + new Vector2(width - side, 0);
+        ImGui.SetCursorScreenPos(corner);
+        var pressed = ImGui.InvisibleButton("##clear", new Vector2(side)); bool hovered = ImGui.IsItemHovered(), held = ImGui.IsItemActive();
+        if (hovered) ImGui.SetTooltip("清空");
+        ImGui.SetCursorScreenPos(from);
+        return () =>
+        {
+            var draw = ImGui.GetWindowDrawList(); var max = ImGui.GetItemRectMax();
+            // 字太长会伸到叉的下面，把那一截底子重画一遍盖住
+            if (ImGui.CalcTextSize(window.searchText).X > width - side - ImGui.GetStyle().FramePadding.X)
+            {
+                var typing = ImGui.IsItemActive();
+                draw.PushClipRect(corner, max, true); art.Field(draw, from, max, false, typing, false); draw.PopClipRect();
+            }
+            art.Close(draw, corner + new Vector2(side * .5f), 18 * Scale, held, hovered);
+            if (pressed) { window.ClearSearch(); typeAgain = true; }
+        };
     }
 
     private List<Row> Rows(Group group, Category category)
@@ -165,11 +210,22 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
                 Category.DisabledPlugins => Filter.Disabled, Category.IncompatiblePlugins => Filter.Incompatible, Category.FavoritePlugins => Filter.Favorite, _ => Filter.None,
             };
             rows = window.GatherInstalledPlugins(filter).Select(x => new Row(x.Plugin, x.Remote, x.Update, x.RepoUrl));
+            if (window.sortKind == Sort.EnabledDisabled) rows = ByRunning(rows);
         }
         // 没有版本号的清单无法安装，原版也不显示。
         rows = rows.Where(row => row.Local is not null || (Manager.UseTesting(row.Remote!) ? row.Remote!.TestingAssemblyVersion : row.Remote!.AssemblyVersion) is not null);
-        // 用户在设置里选了按仓库分组时保持分组
-        return Config.UseSoilPluginManager ? [.. PluginInstallerWindow.SortRepositoryGroups(rows.GroupBy(row => row.Repo)).SelectMany(x => x)] : [.. rows];
+        // 用户勾选了按仓库分组才分组
+        return grouped ? [.. PluginInstallerWindow.SortRepositoryGroups(rows.GroupBy(row => row.Repo)).SelectMany(x => x)] : [.. rows];
+    }
+
+    // 卫月在插件还没启动完时就按“启用状态”排好了序，启动完也不重排，刚装好或刚启用的插件会一直留在最底下。
+    // 所以每次按当前状态排，同样状态的按名称排。正在安装、更新或启停时先不动，免得列表在手底下跳来跳去；
+    // 第一次显示除外，本插件自己刚装好时，安装那一步还没结束。
+    private IEnumerable<Row> ByRunning(IEnumerable<Row> rows)
+    {
+        static (string, bool) Id(LocalPlugin plugin) => (plugin.InternalName, plugin.IsDev);
+        if (running is null || !window.AnyOperationInProgress) running = [.. window.pluginListInstalled.Where(plugin => plugin.IsLoaded).Select(Id)];
+        return rows.OrderByDescending(row => Config.PinnedPluginInternalName.Contains(row.Manifest.InternalName)).ThenByDescending(row => running.Contains(Id(row.Local!))).ThenBy(row => row.Manifest.Name, StringComparer.CurrentCulture);
     }
 
     private static void Empty(Group group, Category category)
@@ -192,12 +248,12 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         string? repo = null;
         foreach (var row in rows)
         {
-            if (Config.UseSoilPluginManager && row.Repo != repo)
+            if (grouped && row.Repo != repo)
             {
                 repo = row.Repo;
                 RepoHeader(repo, window.collapsedRepoGroups.Contains(repo), rows.Count(x => x.Repo == repo));
             }
-            if (Config.UseSoilPluginManager && window.collapsedRepoGroups.Contains(row.Repo)) continue;
+            if (grouped && window.collapsedRepoGroups.Contains(row.Repo)) continue;
             Item(row);
         }
     }

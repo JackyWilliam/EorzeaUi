@@ -19,4 +19,8 @@ public sealed class Options : IPluginConfiguration
     public List<string> Recent { get; set; } = [];
     // 看过快捷搜索的使用说明，之后不再自动弹出
     public bool GuideSeen { get; set; }
+    // 插件安装器是否按来源仓库分组。国服卫月自己的开关默认是开的，存下来也分不清是默认值还是用户选的，所以这里单独记，默认不分组
+    public bool Grouped { get; set; }
+    // 上次看到的卫月开关。它变了，说明用户刚在卫月设置里选过，这边跟着变；空表示还没看过
+    public bool? DalamudGrouped { get; set; }
 }

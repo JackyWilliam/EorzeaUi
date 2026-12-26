@@ -213,8 +213,8 @@ internal static unsafe class CoreWork
         };
 
         var ui = Service<DalamudInterface>.Get(); var installer = ui.pluginWindow; var settings = ui.settingsWindow;
-        var options = new Options(); var hotkey = new SearchHotkey(options, keys.Contains); SearchBox box = null!; OptionsWindow panel = null!; GuideWindow guide = null!; CoreWindows core = null!;
-        var quick = new QuickSearch(options, hotkey, art, () => box.ToggleSearch(), () => guide.IsOpen = true, () => { }); core = new CoreWindows(art, quick, e => error ??= e);
+        var options = new Options { Grouped = true }; var hotkey = new SearchHotkey(options, keys.Contains); SearchBox box = null!; OptionsWindow panel = null!; GuideWindow guide = null!; CoreWindows core = null!;
+        var quick = new QuickSearch(options, hotkey, art, () => box.ToggleSearch(), () => guide.IsOpen = true, () => { }); core = new CoreWindows(art, quick, options, () => { }, e => error ??= e);
         // 皮肤关着时只用搜索，设置名称也不能是代号
         Service<CallGate>.Provide((CallGate)typeof(CallGate).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)[0].Invoke([])); // 接口走卫月真正的通道
         var lone = new SearchBox(new(), new(Gates), art, () => { }, () => { }, Large, () => { });
@@ -246,7 +246,7 @@ internal static unsafe class CoreWork
         guide.IsOpen = true; Idle(6); Shot("皮肤让开-说明"); guide.IsOpen = false; Idle();
         hooks.Enabled = true; system.RemoveWindow(box); Idle();
         installer.IsOpen = true; Idle(6);
-        Scenario(installer, settings, core);
+        Scenario(installer, settings, core, options);
 
         core.Detach();
         Console.WriteLine("还原后窗口: " + string.Join(", ", system.Windows.Select(x => x.GetType().Name)));
@@ -368,7 +368,7 @@ internal static unsafe class CoreWork
         Set(plugin, "disposed", true); Idle(8); Shot("可更新-更新中"); Console.WriteLine($"更新中: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}"); Set(plugin, "disposed", false); Idle(4);
         Console.WriteLine($"更新完: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}");
         // 偶发的错误先重试；一直失败才换回原版，关掉再打开就能恢复
-        core.Update(false); var told = 0; var mine = new CoreWindows(art, quick, _ => told++); mine.Update(true); Idle(4); var updates = installer.pluginListUpdatable;
+        core.Update(false); var told = 0; var mine = new CoreWindows(art, quick, new Options { Grouped = true }, () => { }, _ => told++); mine.Update(true); Idle(4); var updates = installer.pluginListUpdatable;
         Set(installer, "pluginListUpdatable", null); Idle(4); Console.WriteLine($"偶发错误时重试: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}"); Set(installer, "pluginListUpdatable", updates);
         Thread.Sleep(550); Idle(4); mine.Update(true); Console.WriteLine($"重试之后: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}，报告 {told} 次");
         Set(installer, "pluginListUpdatable", null); for (var i = 0; i < 5; i++) { Idle(2); Thread.Sleep(510); } Set(installer, "pluginListUpdatable", updates);
@@ -889,7 +889,44 @@ internal static unsafe class CoreWork
         }
     }
 
-    private static void Scenario(PluginInstallerWindow installer, SettingsWindow settings, CoreWindows core)
+    // 已安装列表的排序、搜索框的小叉、默认不分组
+    private static void Listing(PluginInstallerWindow installer, CoreWindows core, Options options)
+    {
+        var groups = installer.categoryManager; var config = Service<DalamudConfiguration>.Get();
+        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.All;
+        // 新装的人：卫月的开关是开的，本插件还没记过
+        config.UseSoilPluginManager = true; options.Grouped = new Options().Grouped; options.DalamudGrouped = null; Idle(6);
+        bool Headed() => texts.Any(x => x.Text.StartsWith("来自 ") || x.Text == "本机的开发版");
+        Console.WriteLine($"新装时有分组标题={Headed()}（应为 False），卫月的开关没被改={config.UseSoilPluginManager}");
+        Tap("筛选"); Shot("列表-筛选默认"); Click(900, 700);
+        config.UseSoilPluginManager = false; Idle(); config.UseSoilPluginManager = true; Idle(); Console.WriteLine($"在卫月设置里重新选分组后={Headed()}（应为 True）");
+        config.UseSoilPluginManager = false; Idle(); Console.WriteLine($"再改回不分组后={Headed()}（应为 False）");
+
+        // 重现真实的先后：插件还没启动完，卫月就排好了序，之后才变成已启动，而且不再通知
+        var kind = installer.sortKind; installer.sortKind = PluginInstallerWindow.PluginSortKind.EnabledDisabled;
+        var names = installer.pluginListInstalled.Select(x => x.Manifest.Name).ToList(); var late = installer.pluginListInstalled.First(x => x.State == PluginState.Unloaded); var name = late.Manifest.Name;
+        string Shown() => string.Join(" ", texts.Where(x => names.Contains(x.Text) && x.At.X < 640).OrderBy(x => x.At.Y).Select(x => x.Text));
+        installer.ResortPlugins(); Idle(6); Console.WriteLine($"启动前: {Shown()}");
+        var wanted = Service<ProfileManager>.Get().DefaultProfile.modelV1.Plugins.First(x => x.InternalName == late.InternalName); wanted.IsEnabled = true;
+        // 启用的过程中先不动，做完才换位置
+        installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress; Set(late, "State", PluginState.Loaded); Idle(6); Console.WriteLine($"启用还没做完时: {Shown()}");
+        core.Update(false); Idle(2); core.Update(true); Idle(6); Console.WriteLine($"还没做完就第一次显示: {Shown()}");
+        installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(6); Console.WriteLine($"“{name}”启动后: {Shown()}"); Shot("列表-启用状态");
+        Console.WriteLine($"卫月自己的列表里它排第 {installer.pluginListInstalled.IndexOf(late) + 1}，共 {names.Count} 个；已启动 {installer.pluginListInstalled.Count(x => x.IsLoaded)} 个");
+        config.PinnedPluginInternalName.Add(late.InternalName); Idle(3); Console.WriteLine($"置顶后第一个是它={Shown().StartsWith(name)}"); config.PinnedPluginInternalName.Clear();
+        Set(late, "State", PluginState.Unloaded); wanted.IsEnabled = false; Idle(6); Console.WriteLine($"停用后: {Shown()}"); installer.sortKind = kind; installer.ResortPlugins(); Idle();
+
+        Vector2 cross = new(937, 71);
+        Click(500, 71); foreach (var letter in "战斗") { io.AddInputCharacter(letter); Frame(Away); } Idle(); Console.WriteLine($"打字后搜索=“{installer.searchText}”"); Shot("搜索-有叉");
+        for (var i = 0; i < 6; i++) Frame(cross); Shot("搜索-指着叉"); Click(cross.X, cross.Y); Console.WriteLine($"点叉后搜索=“{installer.searchText}”（应为空）"); Shot("搜索-清空后");
+        io.AddInputCharacter('图'); Idle(); Console.WriteLine($"不点输入框接着打字=“{installer.searchText}”（应为 图）");
+        // 正在输入时 ImGui 用的是自己的缓冲，要先离开输入框，换进去的长文字才算数
+        Click(900, 700); installer.searchText = string.Concat(Enumerable.Repeat("名字很长的插件", 12)); installer.ApplySearchChange(); Idle(); Shot("搜索-很长"); Click(500, 71); Shot("搜索-很长-输入中"); Console.WriteLine($"长文字还在={installer.searchText.Length}（应为 84）"); Click(cross.X, cross.Y); Console.WriteLine($"很长时点叉后=“{installer.searchText}”（应为空）");
+        Click(900, 700); Click(cross.X, cross.Y); io.AddInputCharacter('a'); Idle(); Console.WriteLine($"没有字时点右端仍能打字=“{installer.searchText}”（应为 a）"); installer.ClearSearch(); Click(900, 700);
+        options.Grouped = true; config.UseSoilPluginManager = true; options.DalamudGrouped = true; Idle();
+    }
+
+    private static void Scenario(PluginInstallerWindow installer, SettingsWindow settings, CoreWindows core, Options options)
     {
         var groups = installer.categoryManager;
         foreach (var (group, category, name) in new[]
@@ -938,6 +975,7 @@ internal static unsafe class CoreWork
         installer.searchText = "没有这个"; installer.ApplySearchChange(); Idle(); Shot("操作-搜索无结果"); installer.ClearSearch(); installer.showUnsupportedPlugins = false;
         Click(100, 111); Console.WriteLine("点击侧栏后的分组: " + groups.CurrentGroupKind);
         config.UseSoilPluginManager = false; Idle(); Shot("操作-不按仓库分组"); config.UseSoilPluginManager = true;
+        Listing(installer, core, options);
         installer.Size = new(830, 570); Idle(); Shot("边界-最小窗口");
         installer.Size = new(760, 500); io.FontGlobalScale = 1.5f; Idle(6); Shot("边界-字号150%"); io.FontGlobalScale = 1; installer.Size = new(1140, 760); Idle();
         groups.CurrentGroupKind = PluginCategoryManager.GroupKind.DevTools; Idle(6); Shot("安装器-开发版插件"); groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; Idle();

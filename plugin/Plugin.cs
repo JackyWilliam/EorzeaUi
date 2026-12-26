@@ -75,7 +75,7 @@ public sealed class Plugin : IDalamudPlugin
         search = new(options, new(plugin), art, OpenPanel, ChangeKey, large.Push, Save); panel = new(options, quick, Save);
         guide = new(options, art, OpenSearch, ChangeKey, Save);
         own.AddWindow(search); own.AddWindow(panel); own.AddWindow(guide);
-        windows = new(art, quick, exception =>
+        windows = new(art, quick, options, Save, exception =>
         {
             log.Error(exception, "新窗口出错，已换回原版");
             chat.PrintError($"[FFUI] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）");

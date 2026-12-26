@@ -5,7 +5,7 @@ using Dalamud.Interface.Windowing;
 namespace EorzeaUi.Windows;
 
 // 把卫月自带的窗口换成新排版，随时可以换回。
-internal sealed class CoreWindows(GameArt art, QuickSearch quick, Action<Exception> report)
+internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options options, Action save, Action<Exception> report)
 {
     private WindowSystem? system;
     private SettingsView? settings;
@@ -27,7 +27,7 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Action<Excepti
     {
         if (Service<DalamudInterface>.GetNullable() is not { } ui) return;
         system = ui.WindowSystem;
-        Swap(ui.pluginWindow, new InstallerView(ui.pluginWindow, art, quick).Draw);
+        Swap(ui.pluginWindow, new InstallerView(ui.pluginWindow, art, quick, options, save).Draw);
         settings = new(ui.settingsWindow, new(art), quick);
         Swap(ui.settingsWindow, settings.Draw, quick.StopRecording, busy: () => quick.KeepOpen);
         Swap(ui.consoleWindow, new ConsoleView(ui.consoleWindow).Draw);
