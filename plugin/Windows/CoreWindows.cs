@@ -14,9 +14,10 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Action<Excepti
     private Action? restore;
     private static string? shared;
 
-    // 出过错就不再尝试：多半是卫月更新后内部结构变了，反复重试只会反复报错。
+    // 换回原版后不自动重试：连着失败多半是卫月更新后内部结构变了，反复重试只会反复报错。关掉皮肤再打开算重新来过，不用重启游戏。
     public void Update(bool show)
     {
+        if (!show) broken = false;
         if (broken || !show) { Detach(); return; }
         try { ShareTranslations(); if (system is null) Attach(); }
         catch (Exception exception) { Fail(exception); Detach(); }

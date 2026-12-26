@@ -77,7 +77,7 @@ public sealed class Plugin : IDalamudPlugin
         windows = new(art, quick, exception =>
         {
             log.Error(exception, "新窗口出错，已换回原版");
-            chat.PrintError($"[艾欧泽亚界面] 新窗口出错，已换回卫月原版：{exception.Message}");
+            chat.PrintError($"[艾欧泽亚界面] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）");
         });
         try
         {

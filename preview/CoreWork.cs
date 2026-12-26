@@ -15,6 +15,7 @@ using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC.Internal;
 using Dalamud.Plugin.Internal;
@@ -176,7 +177,7 @@ internal static unsafe class CoreWork
         // 搜索框的大字体在游戏里字是全的，这里只放测试会打的字，省得每次都烘焙两万个字
         var typed = ("搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
         fixed (ushort* some = typed) { largeFont = io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); io.Fonts.Build(); }
-        raster = new(io.Fonts);
+        raster = new(io.Fonts); Pages(io.Fonts, raster);
 
         var game = new Lumina.GameData(sqpack); var ids = new Dictionary<string, ImTextureID>(); var next = 3000ul;
         Wrap Texture(string path)
@@ -219,7 +220,7 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -344,6 +345,62 @@ internal static unsafe class CoreWork
             ImGui.EndChild(); ImGui.PopStyleVar();
         }
         public Vector2 Fold;
+    }
+    // 更新插件时，旧的那份会先被释放。以前这一瞬间报一次错就整套换回原版，要重启才能恢复
+    private static void Updating(PluginInstallerWindow installer, CoreWindows core, GameArt art, QuickSearch quick)
+    {
+        bool Ours() => system.Windows.Any(x => x is RelayWindow);
+        var groups = installer.categoryManager; var (group, category) = (groups.CurrentGroupKind, groups.CurrentCategoryKind);
+        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Available; Idle(6); Shot("可更新-分组收起");
+        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; Idle(6); Shot("可更新-列表");
+        var plugin = installer.pluginListUpdatable[0].InstalledPlugin; Tap(plugin.Name); Shot("可更新-选中");
+        Set(plugin, "disposed", true); Idle(8); Shot("可更新-更新中"); Console.WriteLine($"更新中: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}"); Set(plugin, "disposed", false); Idle(4);
+        Console.WriteLine($"更新完: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}");
+        // 偶发的错误先重试；一直失败才换回原版，关掉再打开就能恢复
+        core.Update(false); var told = 0; var mine = new CoreWindows(art, quick, _ => told++); mine.Update(true); Idle(4); var updates = installer.pluginListUpdatable;
+        Set(installer, "pluginListUpdatable", null); Idle(4); Console.WriteLine($"偶发错误时重试: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}"); Set(installer, "pluginListUpdatable", updates);
+        Thread.Sleep(550); Idle(4); mine.Update(true); Console.WriteLine($"重试之后: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}，报告 {told} 次");
+        Set(installer, "pluginListUpdatable", null); for (var i = 0; i < 5; i++) { Idle(2); Thread.Sleep(510); } Set(installer, "pluginListUpdatable", updates);
+        mine.Update(true); Idle(4); Console.WriteLine($"一直失败后换回: 仍是新窗口={Ours()}，报告 {told} 次");
+        mine.Update(false); mine.Update(true); Idle(4); Console.WriteLine($"关掉再打开后换回: 仍是新窗口={Ours()}"); mine.Update(false); core.Update(true);
+        (groups.CurrentGroupKind, groups.CurrentCategoryKind) = (group, category); Idle(6);
+    }
+
+    // 用户的默认字体是游戏字体，汉字分在好几张贴图上，一行字会占好几条绘制命令。测试字体全在一张上，这里把一半的字挪到第二张，才测得出这类问题。
+    internal static void Pages(ImFontAtlasPtr atlas, NativeUiRasterizer raster)
+    {
+        byte* source = null; int width = 0, height = 0; atlas.GetTexDataAsRGBA32(0, ref source, ref width, ref height);
+        var second = new ImTextureID(2999); raster.AddTexture(second, new Span<byte>(source, width * height * 4).ToArray(), width, height);
+        atlas.Textures.PushBack(new ImFontAtlasTexture(second));
+        for (var i = 0; i < atlas.Fonts.Size; i++)
+        {
+            var glyphs = atlas.Fonts[i].Handle->Glyphs;
+            for (var n = 0; n < glyphs.Size; n++) { var glyph = &glyphs.Data[n]; if (glyph->Codepoint is > 0x2000 and < 0xe000 && glyph->Codepoint % 2 == 1) glyph->TextureIndex = 1; }
+        }
+    }
+
+    // 照 NyaDraw 的写法搬一份侧边栏：每行先放一张图标，再在右边放一个只有一行字高的列表项
+    private sealed class NyaLike(ImTextureID icon) : Window("NyaDraw 侧边栏")
+    {
+        public static readonly string[] Names = ["迷宫挑战", "讨伐歼灭战", "极神", "大型任务", "零式", "绝境战", "幻巧战", "团队任务", "诛灭战", "特殊场景探索", "特殊迷宫探索", "深层迷宫", "寻宝"];
+        public int Page = 1;
+        public override void Draw()
+        {
+            var s = ImGuiHelpers.GlobalScale;
+            using (var side = ImRaii.Child("##side", new Vector2(200 * s, -1), true)) if (side) for (var i = 0; i < Names.Length; i++)
+            {
+                using (ImRaii.Group()) ImGui.Image(icon, new Vector2(30 * s));
+                ImGui.SameLine();
+                using (ImRaii.Group()) { ImGui.SetCursorPosY(ImGui.GetCursorPos().Y + .5f * (30 - ImGui.GetFontSize())); if (ImGui.Selectable(Names[i], Page == i)) Page = i; }
+            }
+            ImGui.SameLine(); using var main = ImRaii.Child("##main", -Vector2.One); ImGui.Text("右边的内容");
+        }
+    }
+    private static void NyaSide(PluginInstallerWindow installer)
+    {
+        installer.IsOpen = false; var other = new NyaLike(installer.imageCache.DefaultIcon.Handle) { IsOpen = true, Position = new(40, 40), Size = new(560, 560), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("Nya-平时");
+        foreach (var name in new[] { "零式", "深层迷宫" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("Nya-" + name); }
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8);
     }
     private static void WrathSide(PluginInstallerWindow installer)
     {

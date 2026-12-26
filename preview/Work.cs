@@ -27,7 +27,7 @@ internal static unsafe class Work
         var io = ImGui.GetIO(); io.IniFilename = null; io.LogFilename = null; io.DisplaySize = new(1180, 800); io.DeltaTime = 1f / 60;
         ushort* ranges = stackalloc ushort[] { 0x20, 0x024f, 0x2000, 0x30ff, 0x4e00, 0x9fff, 0xff00, 0xffef, 0 };
         io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 16, default, ranges); io.Fonts.Build();
-        var raster = new NativeUiRasterizer(io.Fonts);
+        var raster = new NativeUiRasterizer(io.Fonts); CoreWork.Pages(io.Fonts, raster);
         var game = new Lumina.GameData(sqpack); var ids = new Dictionary<string, ImTextureID>();
         foreach (var name in GameArt.Files)
         {

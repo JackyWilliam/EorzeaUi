@@ -419,31 +419,36 @@ internal sealed unsafe class SkinHooks
         Safe(() =>
         {
             Vector2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax();
-            var length = draw.IdxBuffer.Size - start;
             void Row() { if (!dark) art.NavRow(draw, min, max, selected != 0, hovered && ImGui.IsItemActive() ? 1.25f : amount); else if (hovered || selected != 0) art.NightRow(draw, min, max); }
             // 和我们自己的边栏一样，指着时文字往右推一点。菜单和表格里的文字要上下对齐，不推；只占半行的也不推，免得碰到旁边的东西。
             var slide = !dark && ImGui.GetCurrentContext().CurrentTable.IsNull && (Current.Flags & (ImGuiWindowFlags.Popup | ImGuiWindowFlags.ChildMenu | ImGuiWindowFlags.Tooltip)) == 0 && max.X - min.X > (Current.WorkRect.Max.X - Current.WorkRect.Min.X) * .8f;
             if (slide) for (var i = corner; i < draw.VtxBuffer.Size; i++) { var point = draw.VtxBuffer[i]; point.Pos.X += 4 * GameArt.Scale * amount; draw.VtxBuffer[i] = point; }
-            if (draw.CmdBuffer.Size != commands || length == 0) { if (length == 0) Row(); return; }
-            // 当前命令截断到这一项之前，画贴图，再用一条新命令接回这一项的文字。
-            var text = draw.CmdBuffer[commands - 1];
-            text.ElemCount -= (uint)length; draw.CmdBuffer[commands - 1] = text;
-            draw.AddDrawCmd();
-            Row();
-            draw.AddDrawCmd();
-            text.ElemCount = (uint)length; draw.CmdBuffer[draw.CmdBuffer.Size - 1] = text;
-            // 表格合并各列时会按命令先后重新计算索引位置，所以索引本身也要换成贴图在前、文字在后，不能只改命令里的偏移。
-            var indices = new Span<ushort>(draw.IdxBuffer.Data, draw.IdxBuffer.Size)[start..];
-            var letters = indices[..length].ToArray();
-            indices[length..].CopyTo(indices); letters.CopyTo(indices[^length..]);
-            var offset = (uint)start;
-            for (var i = commands; i < draw.CmdBuffer.Size; i++)
-            {
-                var command = draw.CmdBuffer[i]; command.IdxOffset = offset; offset += command.ElemCount; draw.CmdBuffer[i] = command;
-            }
-            draw.AddDrawCmd();
+            Under(draw, commands - 1, start, Row);
         });
         return pressed;
+    }
+
+    // 把 paint 画的东西垫到从 start 起的那些内容下面，first 是那些内容开头所在的命令。
+    // 游戏字体的字分在好几张贴图上，一行字可能占好几条命令，每条都要留着自己的贴图，所以整段搬，不能只当成一条。
+    private static void Under(ImDrawListPtr draw, int first, int start, Action paint)
+    {
+        var length = draw.IdxBuffer.Size - start;
+        if (length == 0) { paint(); return; }
+        draw.AddDrawCmd(); var own = draw.CmdBuffer.Size - 1;
+        paint();
+        // 第一条命令要拆成“更早的内容”和“这一项”两条，多占一格；最后再留一条空的给后面的内容用
+        draw.AddDrawCmd(); draw.AddDrawCmd();
+        var all = new Span<ImDrawCmd>(draw.CmdBuffer.Data, draw.CmdBuffer.Size);
+        var item = all[first..own].ToArray(); var under = all[own..^2].ToArray();
+        var rest = 0u; foreach (var command in item.AsSpan(1)) rest += command.ElemCount;
+        var mine = (uint)length - rest;
+        all[first].ElemCount -= mine; item[0].ElemCount = mine;
+        under.CopyTo(all[(first + 1)..]); item.CopyTo(all[(first + 1 + under.Length)..]);
+        // 表格合并各列时会按命令先后重新计算索引位置，所以索引本身也要跟着换先后，不能只改命令里的偏移。
+        var indices = new Span<ushort>(draw.IdxBuffer.Data, draw.IdxBuffer.Size)[start..]; var letters = indices[..length].ToArray();
+        indices[length..].CopyTo(indices); letters.CopyTo(indices[^length..]);
+        var offset = all[first].IdxOffset;
+        for (var i = first; i < all.Length; i++) { all[i].IdxOffset = offset; offset += all[i].ElemCount; }
     }
 
     // 每一行亮起的程度，移开后很快淡掉。直接跳变在快速划过时会闪。快慢和我们自己的边栏（Nav）相同。

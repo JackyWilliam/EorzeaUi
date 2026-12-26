@@ -14,8 +14,19 @@ internal sealed class Nav(GameArt art)
 
     public static float RowHeight => 26 * GameArt.Scale;
 
-    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量。
-    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, Vector4? tailInk = null)
+    // 要引起注意的实底小标签：橙底白字，颜色与开关打开时的橙色同一系，压深一点才看得清白字。at 是右端中点。
+    public static float BadgeWidth(string text) => ImGui.CalcTextSize(text).X + 14 * GameArt.Scale;
+
+    public static void Badge(ImDrawListPtr draw, Vector2 at, string text)
+    {
+        var s = GameArt.Scale; var high = ImGui.GetTextLineHeight() + 2 * s; Vector2 max = new(at.X, MathF.Round(at.Y + high * .5f)), min = new(max.X - BadgeWidth(text), max.Y - high);
+        draw.AddRectFilled(min, max, ImGui.GetColorU32(new Vector4(.80f, .36f, .05f, 1)), high * .5f);
+        draw.AddRect(min, max, ImGui.GetColorU32(new Vector4(.42f, .2f, .06f, .8f)), high * .5f);
+        draw.AddText(new(min.X + 7 * s, min.Y + s), ImGui.GetColorU32(Vector4.One), text);
+    }
+
+    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量，badge 把它画成醒目的标签。
+    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, bool badge = false)
     {
         var s = GameArt.Scale; var id = ImGui.GetID(label); var min = ImGui.GetCursorScreenPos();
         var size = new Vector2(ImGui.GetContentRegionAvail().X, RowHeight); var max = min + size;
@@ -42,8 +53,9 @@ internal sealed class Nav(GameArt art)
         var room = max.X - 8 * s;
         if (tail is not null)
         {
-            var width = ImGui.CalcTextSize(tail).X;
-            draw.AddText(new(room - width, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(tailInk ?? ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]), tail);
+            var width = badge ? BadgeWidth(tail) : ImGui.CalcTextSize(tail).X;
+            if (badge) Badge(draw, new(room, middle), tail);
+            else draw.AddText(new(room - width, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ImGuiCol.TextDisabled), tail);
             room -= width + 6 * s;
         }
         draw.PushClipRect(min, new(room, max.Y), true);

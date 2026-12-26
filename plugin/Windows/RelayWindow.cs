@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
+using Serilog;
 
 [assembly: System.Runtime.CompilerServices.IgnoresAccessChecksTo("Dalamud")]
 
@@ -21,10 +22,20 @@ namespace EorzeaUi.Windows
     // 因为再带一份 Harmony 会多挂一层 JIT 钩子，国服卫月已经为此和加固插件冲突过。
     internal sealed class RelayWindow(IWindow inner, Action draw, Action<Exception> fail, Action? closing = null, string? title = null, Func<bool>? busy = null) : IWindow
     {
+        private int failures;
+        private long pause;
+
+        // 插件正在更新或卸载的那一瞬间，它的数据会读不了。报一次错不代表新窗口不能用，隔半秒再试；连着几次都不行才换回原版。
         public void Draw()
         {
-            try { draw(); }
-            catch (Exception exception) { fail(exception); }
+            if (Environment.TickCount64 < pause) { ImGui.TextDisabled("正在刷新……"); return; }
+            try { draw(); failures = 0; }
+            catch (Exception exception)
+            {
+                if (++failures >= 5) { fail(exception); return; }
+                pause = Environment.TickCount64 + 500;
+                Log.Warning(exception, "艾欧泽亚界面的窗口没画完，稍后重试");
+            }
         }
 
         public string? Namespace { get => inner.Namespace; set => inner.Namespace = value; }

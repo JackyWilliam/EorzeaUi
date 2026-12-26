@@ -36,7 +36,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         public string Key => Local is not null ? "installed:" + Local.EffectiveWorkingPluginId : Repo + ":" + Remote!.InternalName;
     }
 
-    private const string DevRepo = "开发版插件";
+    private const string DevRepo = "开发版插件", Updatable = "可更新";
     private readonly Nav side = new(art);
     private readonly WaitDialog wait = new(window, art);
     private string? selected, target;
@@ -78,7 +78,9 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             var open = group.GroupKind == Categories.CurrentGroupKind;
             var count = group.GroupKind switch { Group.Installed => window.pluginListInstalled.Count, Group.Available => window.pluginListAvailable.Count, _ => 0 };
             // 点已经展开的分组就回到它的第一个分类，这样指着时亮起来的每一行点了都有反应
-            if (side.Item(group.Name + "##group", false, open, tail: count == 0 ? null : count.ToString(), ink: open ? ImGuiColors.DalamudOrange : null))
+            // 分组收起时看不到里面的“可更新”，把有几个写在分组上
+            var waiting = group.GroupKind == Group.Installed && !open && window.pluginListUpdatable.Count > 0;
+            if (side.Item(group.Name + "##group", false, open, tail: waiting ? $"{window.pluginListUpdatable.Count} 个可更新" : count == 0 ? null : count.ToString(), ink: open ? ImGuiColors.DalamudOrange : null, badge: waiting))
             {
                 if (open) Categories.CurrentCategoryKind = group.Categories[0]; else Categories.CurrentGroupKind = group.GroupKind;
             }
@@ -88,7 +90,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
                 if (info.Condition == Condition.DoPluginTest && !Config.DoPluginTest || info.Condition == Condition.AnyHiddenPlugins && !window.hasHiddenPlugins) continue;
                 var updates = kind == Category.UpdateablePlugins ? window.pluginListUpdatable.Count : 0;
                 // 搜索时标出含有匹配结果的分类
-                if (side.Item(info.Name, Categories.CurrentCategoryKind == kind, null, 14, updates == 0 ? null : updates.ToString(), Categories.IsCategoryHighlighted(kind) ? ImGuiColors.DalamudOrange : null, ImGuiColors.DalamudOrange)) Categories.CurrentCategoryKind = kind;
+                if (side.Item(info.Name, Categories.CurrentCategoryKind == kind, null, 14, updates == 0 ? null : updates.ToString(), Categories.IsCategoryHighlighted(kind) ? ImGuiColors.DalamudOrange : null, updates > 0)) Categories.CurrentCategoryKind = kind;
             }
             ImGui.Separator();
         }
@@ -262,8 +264,9 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         draw.AddImage(Icon(row), min + new Vector2(pad), min + new Vector2(pad + side), Vector2.Zero, Vector2.One, ImGui.GetColorU32(new Vector4(1, 1, 1, dim)));
         // 名称和简介靠拢、行与行拉开，才看得出两行字属于同一个插件。
         var line = ImGui.GetTextLineHeight(); var top = (min.Y + max.Y) * .5f - line - Scale;
-        var tag = ImGui.CalcTextSize(state); var left = min.X + side + pad * 3; var right = max.X - tag.X - pad;
-        draw.AddText(new(right, top), ImGui.GetColorU32(color), state);
+        var left = min.X + side + pad * 3; var fresh = state == Updatable;
+        var right = max.X - pad - (fresh ? Nav.BadgeWidth(state) : ImGui.CalcTextSize(state).X);
+        if (fresh) Nav.Badge(draw, new(max.X - pad, top + line * .5f), state); else draw.AddText(new(right, top), ImGui.GetColorU32(color), state);
         Clipped(draw, new(left, top), right - pad, row.Manifest.Name, ImGui.GetColorU32(ImGuiCol.Text));
         var marks = (row.Local is not null && Config.PinnedPluginInternalName.Contains(row.Manifest.InternalName) ? "置顶 · " : "") + (row.Local is not null && Config.FavoritePluginInternalName.Contains(row.Manifest.InternalName) ? "收藏 · " : "");
         Clipped(draw, new(left, top + line + 2 * Scale), max.X - pad, marks + Summary(row.Manifest), ImGui.GetColorU32(ImGuiColors.DalamudGrey3));
@@ -295,6 +298,8 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
     {
         if (row.Local is { } plugin)
         {
+            // 更新时旧的那份先被释放，新的还没装好，这时再问它的状态会报错
+            if (plugin.disposed) return ("处理中", ImGuiColors.DalamudGrey);
             if (plugin.Manifest.ScheduledForDeletion) return ("待删除", ImGuiColors.DalamudRed);
             if (plugin.IsBanned) return ("已被禁用", ImGuiColors.DalamudRed);
             if (plugin.IsOutdated) return ("版本不符", ImGuiColors.DalamudRed);
@@ -302,7 +307,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             if (plugin.State == PluginState.UnloadError) return ("卸载错误", ImGuiColors.DalamudRed);
             if (!plugin.IsDev && window.updatedPlugins?.FirstOrDefault(x => x.AffectedPlugin.InternalName == plugin.InternalName) is { } result)
                 return result.Status == PluginUpdateStatus.StatusKind.Success ? ("已更新", ImGuiColors.HealerGreen) : ("更新失败", ImGuiColors.DalamudRed);
-            if (row.Update is not null && !plugin.IsDev) return ("可更新", ImGuiColors.DalamudOrange);
+            if (row.Update is not null && !plugin.IsDev) return (Updatable, ImGuiColors.DalamudOrange);
             if (!plugin.IsWantedByAnyProfile || !plugin.CheckPolicy()) return ("已停用", ImGuiColors.DalamudGrey);
             return plugin.IsLoaded ? ("已启用", ImGuiColors.HealerGreen) : ("未加载", ImGuiColors.DalamudGrey);
         }
@@ -329,6 +334,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             if (manifest.DownloadCount > 0 && row.Local is not { IsDev: true }) Grey($"{manifest.DownloadCount:N0} 次下载");
         }
         if (Config.DoPluginTest && !(row.Local?.IsTesting ?? false) && row.Remote is { IsAvailableForTesting: true, IsTestingExclusive: false }) Grey("有测试版，右键列表里的这一项可以选择");
+        if (row.Local is { disposed: true }) { ImGuiHelpers.ScaledDummy(4); Grey("正在处理这个插件，稍等一下……"); return; }
         if (Problem(row) is { } problem)
         {
             using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground)) ImGui.TextWrapped(problem);
