@@ -35,6 +35,8 @@ internal sealed unsafe class SkinHooks
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte SelectableFn(byte* label, byte selected, int flags, Vector2* size);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte TreeFn(uint id, int flags, byte* label, byte* end);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void SeparatorFn(int flags);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte NumberFn(byte* label, int type, void* data, void* step, void* fast, byte* format, int flags);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte InputFn(byte* label, byte* hint, byte* text, int size, Vector2* box, int flags, void* callback, void* user);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void RenderFn();
 
     // 有些控件由调用方在按钮之后自己画内容（卫月的图标按钮、圆形开关），画底图时还不知道后面是什么。
@@ -54,12 +56,12 @@ internal sealed unsafe class SkinHooks
     private readonly ComboFn? combo; private readonly FrameFn? frame; private readonly ArrowFn? arrow; private readonly CheckMarkFn? checkMark; private readonly BeginFn? begin; private readonly CloseFn? close;
     private readonly CollapseFn? collapse; private readonly ScrollFn? scroll; private readonly TabBarFn? tabBar; private readonly TabSizeFn? tabSize; private readonly TabBackFn? tabBack; private readonly TabLabelFn? tabLabel;
     private readonly SliderFn? slider; private readonly TallSliderFn? tallSlider; private readonly SliderBehaviorFn? sliderBehavior; private readonly SelectableFn? selectable; private readonly TreeFn? tree;
-    private readonly SeparatorFn? separator; private readonly RenderFn? render; private readonly EndFn? end;
+    private readonly SeparatorFn? separator; private readonly RenderFn? render; private readonly EndFn? end; private readonly NumberFn? number; private readonly InputFn? input;
     // 正在画的、插件自己配成深色的窗口和菜单，以及画它之前的颜色。里面可以再开菜单，所以是一摞。
     private readonly Stack<(uint Window, bool Paper, List<(int Slot, Vector4 Color)> Saved)> night = new();
 
     // 正在 ImGui 的哪个控件内部。同一个底层函数（画框、画箭头）被许多控件共用，要靠它区分。
-    private bool inTitle, inHeader, inSlider; private float valueRoom;
+    private bool inTitle, inHeader, inSlider, inNumber; private float valueRoom;
 
     public bool Enabled { get => art.Skinned; set => art.Skinned = value; }
     public List<string> Missing { get; } = [];
@@ -108,6 +110,8 @@ internal sealed unsafe class SkinHooks
         tallSlider = On<TallSliderFn>("igVSliderScalar", OnTallSlider);
         sliderBehavior = On<SliderBehaviorFn>("igSliderBehavior", OnSliderBehavior);
         separator = On<SeparatorFn>("igSeparatorEx", OnSeparator);
+        number = On<NumberFn>("igInputScalar", OnNumber);
+        input = On<InputFn>("igInputTextEx", OnInput);
         render = On<RenderFn>("igRender", OnRender);
         end = On<EndFn>("igEnd", OnEnd);
     }
@@ -402,16 +406,19 @@ internal sealed unsafe class SkinHooks
         // 横跨表格各列的选中行画在表格的背景通道里，不能这样插入，保持平涂的金色。
         if (!dark && (!Active || !Untouched(ImGuiCol.Header)) || (flags & (int)ImGuiSelectableFlags.SpanAllColumns) != 0) return selectable!(label, selected, flags, size);
         var draw = ImGui.GetWindowDrawList();
-        int commands = draw.CmdBuffer.Size, start = draw.IdxBuffer.Size;
+        int commands = draw.CmdBuffer.Size, start = draw.IdxBuffer.Size, corner = draw.VtxBuffer.Size;
         byte pressed;
         using (new Hidden([ImGuiCol.Header, ImGuiCol.HeaderHovered, ImGuiCol.HeaderActive])) pressed = selectable!(label, selected, flags, size);
-        var hovered = ImGui.IsItemHovered();
-        if (selected == 0 && !hovered || !ImGui.IsItemVisible()) return pressed;
+        var hovered = ImGui.IsItemHovered(); var amount = Lit(Context.LastItemData.ID, hovered);
+        if (selected == 0 && amount <= 0 || !ImGui.IsItemVisible()) return pressed;
         Safe(() =>
         {
             Vector2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax();
             var length = draw.IdxBuffer.Size - start;
-            void Row() { if (dark) art.NightRow(draw, min, max); else art.Row(draw, min, max, selected != 0, hovered); }
+            void Row() { if (!dark) art.NavRow(draw, min, max, selected != 0, hovered && ImGui.IsItemActive() ? 1.25f : amount); else if (hovered || selected != 0) art.NightRow(draw, min, max); }
+            // 和我们自己的边栏一样，指着时文字往右推一点。菜单和表格里的文字要上下对齐，不推；只占半行的也不推，免得碰到旁边的东西。
+            var slide = !dark && ImGui.GetCurrentContext().CurrentTable.IsNull && (Current.Flags & (ImGuiWindowFlags.Popup | ImGuiWindowFlags.ChildMenu | ImGuiWindowFlags.Tooltip)) == 0 && max.X - min.X > (Current.WorkRect.Max.X - Current.WorkRect.Min.X) * .8f;
+            if (slide) for (var i = corner; i < draw.VtxBuffer.Size; i++) { var point = draw.VtxBuffer[i]; point.Pos.X += 4 * GameArt.Scale * amount; draw.VtxBuffer[i] = point; }
             if (draw.CmdBuffer.Size != commands || length == 0) { if (length == 0) Row(); return; }
             // 当前命令截断到这一项之前，画贴图，再用一条新命令接回这一项的文字。
             var text = draw.CmdBuffer[commands - 1];
@@ -434,6 +441,31 @@ internal sealed unsafe class SkinHooks
         return pressed;
     }
 
+    // 每一行亮起的程度，移开后很快淡掉。直接跳变在快速划过时会闪。快慢和我们自己的边栏（Nav）相同。
+    private readonly Dictionary<uint, float> lit = [];
+
+    private float Lit(uint id, bool hovered)
+    {
+        var amount = Math.Clamp(lit.GetValueOrDefault(id) + ImGui.GetIO().DeltaTime / (hovered ? .06f : -.12f), 0, 1);
+        // 窗口突然关掉时，正亮着的几行不会再来报到，攒多了就清掉
+        if (lit.Count > 256) lit.Clear();
+        if (amount > 0) lit[id] = amount; else lit.Remove(id);
+        return amount;
+    }
+
+    // 不带底的树节点就是列表里的一行，和列表行用同一种底色。箭头用的是贴图，画完再往前插会打乱顺序，所以先画底再画内容，亮度用上一帧的。
+    private void TreeRow(uint id, int flags)
+    {
+        var selected = (flags & (int)ImGuiTreeNodeFlags.Selected) != 0; var amount = lit.GetValueOrDefault(id);
+        if (!selected && amount <= 0) return;
+        // 位置和高度的算法与 ImGui 的 TreeNodeBehavior 相同
+        var line = Current.DC; var style = ImGui.GetStyle(); var font = ImGui.GetFontSize();
+        var pad = (flags & (int)ImGuiTreeNodeFlags.FramePadding) != 0 ? style.FramePadding.Y : Math.Min(line.CurrLineTextBaseOffset, style.FramePadding.Y);
+        var high = Math.Max(Math.Min(line.CurrLineSize.Y, font + style.FramePadding.Y * 2), font + pad * 2);
+        var min = new Vector2((flags & (int)ImGuiTreeNodeFlags.SpanFullWidth) != 0 ? Current.WorkRect.Min.X : line.CursorPos.X, line.CursorPos.Y);
+        Safe(() => art.NavRow(ImGui.GetWindowDrawList(), min, new(Current.WorkRect.Max.X, min.Y + high), selected, amount));
+    }
+
     // 折叠标题和带底的树节点：游戏里是深色长条配圆形箭头，文字用白色。
     private byte OnTree(uint id, int flags, byte* label, byte* end)
     {
@@ -443,7 +475,13 @@ internal sealed unsafe class SkinHooks
         ref var padding = ref ImGui.GetStyle().Handle->FramePadding; var wide = padding; padding.X = Math.Min(padding.X, 4 * GameArt.Scale);
         inHeader = (flags & (int)ImGuiTreeNodeFlags.Framed) != 0;
         if (inHeader) colors[(int)ImGuiCol.Text] = OnDark(saved);
-        try { return tree!(id, flags, label, end); }
+        try
+        {
+            if (inHeader) return tree!(id, flags, label, end);
+            TreeRow(id, flags); byte open;
+            using (new Hidden([ImGuiCol.Header, ImGuiCol.HeaderHovered, ImGuiCol.HeaderActive])) open = tree!(id, flags, label, end);
+            Lit(id, ImGui.IsItemHovered()); return open;
+        }
         finally { inHeader = false; ImGui.GetStyle().Colors[(int)ImGuiCol.Text] = saved; ImGui.GetStyle().Handle->FramePadding = wide; }
     }
 
@@ -612,12 +650,13 @@ internal sealed unsafe class SkinHooks
     }
 
     // 窗口的标题、关闭按钮和滚动条在 Begin 里已经画好，纸面必须垫在它们下面。
-    // 每条绘制命令都自带索引区间，调换顺序不影响内容，所以画完后把纸面命令移到最前。
+    // 画完后把纸面移到最前。只调换命令不够：窗口里第一样东西是表格时，ImGui 按最后一条命令推算索引从哪里接着写，
+    // 所以索引数据也要跟着搬，保持和命令一样的先后。
     private static void Behind(ImGuiWindowPtr window, Action paint)
     {
         var draw = new ImDrawListPtr(window.DrawList);
         draw.AddDrawCmd();
-        var first = draw.CmdBuffer.Size - 1;
+        int first = draw.CmdBuffer.Size - 1, start = draw.IdxBuffer.Size;
         var room = new Vector2(20 * GameArt.Scale);
         draw.PushClipRect(window.Pos - room, window.Pos + window.Size + room, false);
         paint();
@@ -629,6 +668,10 @@ internal sealed unsafe class SkinHooks
         var paper = all.Slice(first, count).ToArray();
         all[..first].CopyTo(all.Slice(count, first));
         paper.CopyTo(all);
+        var indices = new Span<ushort>(draw.IdxBuffer.Data, draw.IdxBuffer.Size); var before = indices[..start].ToArray();
+        indices[start..].CopyTo(indices); before.CopyTo(indices[^start..]);
+        var offset = 0u;
+        for (var i = 0; i < draw.CmdBuffer.Size; i++) { var command = draw.CmdBuffer[i]; command.IdxOffset = offset; offset += command.ElemCount; draw.CmdBuffer[i] = command; }
     }
 
     // 本皮肤的内边距比卫月原版宽，标题栏按钮会跟着往里挪，而卫月自己加的菜单按钮位置是按原版算的，两个就叠在一起。
@@ -761,6 +804,44 @@ internal sealed unsafe class SkinHooks
             if (caption.Length > 0) draw.AddText(Whole(new(from.X + width + ImGui.GetStyle().ItemInnerSpacing.X, from.Y + pad)), ink, caption);
         });
         return changed;
+    }
+
+    // 带加减按钮的数字框。按钮和控件一样高，本皮肤的控件比卫月原版高，写死总宽的插件里就只剩一条缝放数字，
+    // 所以格子很窄时把按钮多占的宽度还给它。
+    private byte OnNumber(byte* label, int type, void* data, void* step, void* fast, byte* format, int flags)
+    {
+        if (!Active) return number!(label, type, data, step, fast, format, flags);
+        if (step != null)
+        {
+            var s = GameArt.Scale; var high = ImGui.GetFrameHeight(); var width = ImGui.CalcItemWidth(); var room = width - (high + ImGui.GetStyle().ItemInnerSpacing.X) * 2;
+            // 卫月原版的上下内边距是 3
+            var lost = Math.Max(0, high - ImGui.GetFontSize() - 6 * s) * 2;
+            if (room < 48 * s) ImGui.SetNextItemWidth(width + Math.Min(lost, 48 * s - room));
+        }
+        inNumber = true;
+        try { return number!(label, type, data, step, fast, format, flags); }
+        finally { inNumber = false; }
+    }
+
+    // 输入框里的文字从左内边距开始排。数字放在格子正中，和拖动条一致；窄的文字框把左右留白收小，免得几乎没地方写字。
+    // 多行框是写长文的地方，不动它
+    private byte OnInput(byte* label, byte* hint, byte* text, int size, Vector2* box, int flags, void* callback, void* user)
+    {
+        if (!Active || (flags & (int)ImGuiInputTextFlagsPrivate.Multiline) != 0) return input!(label, hint, text, size, box, flags, callback, user);
+        // 双击或按住 Ctrl 点击拖动条，会原地变成输入框
+        var typing = Context.ActiveId != 0 && Context.ActiveId == Context.InputTextState.ID && Context.ActiveId == ImGui.GetID(Marshal.PtrToStringUTF8((nint)label)!);
+        var s = GameArt.Scale; var width = box->X > 0 ? box->X : box->X < 0 ? ImGui.GetContentRegionAvail().X + box->X : ImGui.CalcItemWidth();
+        ref var padding = ref ImGui.GetStyle().Handle->FramePadding; var usual = padding.X;
+        if (inNumber || typing && Context.TempInputId == Context.ActiveId)
+        {
+            // 正在输入时，传进来的还是旧数值，刚打的字在 ImGui 自己的缓冲里
+            ref var state = ref Context.InputTextState;
+            var value = typing ? new string((char*)state.TextW.Data, 0, state.CurLenW) : Marshal.PtrToStringUTF8((nint)text) ?? "";
+            padding.X = MathF.Floor(Math.Max(2 * s, (width - ImGui.CalcTextSize(value).X) * .5f));
+        }
+        else padding.X = Math.Min(usual, Math.Max(4 * s, width * .12f));
+        try { return input!(label, hint, text, size, box, flags, callback, user); }
+        finally { ImGui.GetStyle().Handle->FramePadding.X = usual; }
     }
 
     private byte OnTallSlider(byte* label, Vector2* size, int type, void* data, void* min, void* max, byte* format, int flags)

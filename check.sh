@@ -8,6 +8,6 @@ T="$(mktemp -d)"
 run() { /usr/bin/env ONLY="$2" powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.Encoding]::UTF8; & './run-windows.ps1' $1 -noBuild" > "$T/$3" 2>&1; }
 run windows rest rest & run windows nav nav & run windows tools tools & run skin "" skin & wait
 for k in nav tools rest skin; do echo "== $k: $(grep -E "^无异常|绘制无异常|Unhandled|画面上没有|超时|Exception|exit" "$T/$k" | cut -c1-300 | tr '\n' ' ')"; done
-grep -hE "颜色还原|拦截前后不同|绘制列表" "$T"/* | cut -c1-200
+grep -hE "颜色还原|拦截前后不同|绘制列表|未找到入口" "$T"/* | cut -c1-200
 [ -n "$1" ] && grep -hE "$1" "$T"/* | cut -c1-330
 sha256sum plugin/bin/Release/EorzeaUi.dll

@@ -82,7 +82,24 @@ internal static unsafe class CoreWork
     {
         io.AddMousePosEvent(mouse.X, mouse.Y);
         if (press != down) { io.AddMouseButtonEvent(0, press); down = press; }
-        texts.Clear(); ImGui.NewFrame(); system.Draw(); ImGui.Render();
+        texts.Clear(); ImGui.NewFrame(); system.Draw(); ImGui.Render(); Joined();
+    }
+
+    // 每个窗口的绘制命令必须首尾相接、正好用完全部索引。皮肤会往前面插东西，接不上时表格里的内容会全部画花。
+    private static int lists, broken;
+    private static void Joined()
+    {
+        var data = ImGui.GetDrawData();
+        for (var n = 0; n < data.CmdListsCount; n++)
+        {
+            ImDrawListPtr list = data.CmdLists[n]; var next = 0u; var good = true;
+            // 弹出对话框时，ImGui 自己会在最后把压暗背景的那块方片（6 个索引）挪到最前，这时内容都画完了，不算错
+            var dim = list.CmdBuffer.Size > 0 && list.CmdBuffer[0].ElemCount == 6 && list.CmdBuffer[0].IdxOffset + 6 == list.IdxBuffer.Size && list.IdxBuffer.Size > 6;
+            for (var i = dim ? 1 : 0; i < list.CmdBuffer.Size; i++) { good &= list.CmdBuffer[i].ElemCount == 0 || list.CmdBuffer[i].IdxOffset == next; next += list.CmdBuffer[i].ElemCount; }
+            lists++; if (good && next == list.IdxBuffer.Size - (dim ? 6 : 0)) continue;
+            // 说清是哪个窗口，才好找原因
+            if (broken++ < 3) Console.WriteLine($"接不上: {System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)list.Handle->OwnerName)} 索引 {list.IdxBuffer.Size} 命令 {string.Join(" ", Enumerable.Range(0, list.CmdBuffer.Size).Select(i => $"{list.CmdBuffer[i].IdxOffset}+{list.CmdBuffer[i].ElemCount}"))}");
+        }
     }
 
     // 记下这一帧画出来的每段文字和中心位置，检查时按文字找按钮去点，排版改了也不用重新量坐标。
@@ -201,9 +218,9 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
-        if (only is not null and not "rest") { Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
+        if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
         guide.IsOpen = true; Idle(6); Shot("说明"); Tap("知道了"); Console.WriteLine($"说明点“知道了”: 打开={guide.IsOpen}，记为看过={options.GuideSeen}，保存 {saved} 次");
         guide.IsOpen = true; Idle(6); Tap("试一试"); Idle(12); Console.WriteLine($"说明点“试一试”: 说明={guide.IsOpen}，搜索框={box.IsOpen}，保存 {saved} 次"); Press(ImGuiKey.Escape); Idle(12);
@@ -250,6 +267,49 @@ internal static unsafe class CoreWork
             }
             if (!colors.AsSpan().SequenceEqual(ImGui.GetStyle().Colors)) Seen = "菜单画完颜色没有还原";
         }
+    }
+
+    // 别的插件的窗口。左边照 Wrath Combo 的侧边栏和常见的树形列表，右边照 Nameplate Debuffs：每一项写死 90 宽，窗口写死 500 宽。
+    private sealed class PluginLike() : Window("别人的插件")
+    {
+        public int Page, Count = 10, Zero, Big = 1234, Wide = 100, Leaf = 1; public float Fraction = .125f; public string Name = "abc"; private bool on = true; private Vector2 offset = new(27, 30);
+        public override void Draw()
+        {
+            if (ImGui.BeginChild("左", new Vector2(150, 0), true))
+            {
+                foreach (var (name, i) in new[] { "PvE 功能", "PvP 功能", "自动循环", "设置", "关于" }.Select((x, i) => (x, i))) { if (ImGui.Selectable(name, Page == i)) Page = i; ImGui.Spacing(); }
+                ImGui.Separator();
+                if (ImGui.TreeNodeEx("分组", ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.SpanFullWidth))
+                {
+                    foreach (var i in new[] { 0, 1, 2 }) if (ImGui.TreeNodeEx("条目" + i, ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen | (Leaf == i ? ImGuiTreeNodeFlags.Selected : 0)) && ImGui.IsItemClicked()) Leaf = i;
+                    ImGui.TreePop();
+                }
+            }
+            ImGui.EndChild(); ImGui.SameLine(); ImGui.BeginGroup();
+            if (ImGui.BeginTable("表", 3, ImGuiTableFlags.SizingStretchProp))
+            {
+                ImGui.TableSetupColumn("a", ImGuiTableColumnFlags.WidthFixed); ImGui.TableSetupColumn("b", ImGuiTableColumnFlags.WidthFixed); ImGui.TableSetupColumn("c", ImGuiTableColumnFlags.WidthStretch);
+                void Row(string name, ref int value) { ImGui.TableNextRow(); ImGui.TableNextColumn(); ImGui.Checkbox(name, ref on); ImGui.TableNextColumn(); ImGui.SetNextItemWidth(90); ImGui.InputInt("Max time (min)##" + name, ref value, 5); ImGui.TableNextColumn(); ImGui.Checkbox("Hide Permanent##" + name, ref on); }
+                Row("Debuffs", ref Count); Row("Your Buffs", ref Zero); Row("Special", ref Big);
+                ImGui.EndTable();
+            }
+            ImGui.PushItemWidth(200); ImGui.InputInt("Update Interval (ms)", ref Wide, 10); ImGui.DragFloat2("Offset", ref offset); ImGui.InputFloat("小数", ref Fraction); ImGui.InputText("文字", ref Name, 60); ImGui.PopItemWidth();
+            ImGui.SetNextItemWidth(44); ImGui.InputText("窄文字框", ref Name, 60); ImGui.SetNextItemWidth(60); ImGui.DragInt("窄拖动条", ref Count);
+            ImGui.EndGroup();
+        }
+    }
+
+    private static void Others(PluginInstallerWindow installer)
+    {
+        installer.IsOpen = false; var other = new PluginLike { IsOpen = true, Position = new(40, 40), Size = new(760, 420), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("插件-平时");
+        // 悬停要一步步亮起来，移开后一步步暗下去；点击照常有效
+        var row = TextAt("自动循环"); for (var i = 0; i < 12; i++) Frame(row); Shot("插件-悬停侧边栏"); for (var i = 0; i < 4; i++) Frame(Away); Shot("插件-刚移开"); Idle(12); Shot("插件-移开后");
+        Click(row.X, row.Y); Console.WriteLine("点侧边栏后选中第几项: " + other.Page + "（应为 2）"); var leaf = TextAt("条目2"); for (var i = 0; i < 12; i++) Frame(leaf); Shot("插件-悬停树"); Click(leaf.X, leaf.Y); Console.WriteLine("点树后选中: " + other.Leaf + "（应为 2）");
+        // 数字框：点进去改数字，确认居中之后打字、光标和数值都正常
+        // 输入框里的字不经过上面记录文字的函数，按右边标签的位置往左找
+        var number = TextAt("Update Interval (ms)") - new Vector2(ImGui.CalcTextSize("Update Interval (ms)").X * .5f + 130, 0); Click(number.X, number.Y); io.AddKeyEvent(ImGuiKey.ModCtrl, true); io.AddKeyEvent(ImGuiKey.A, true); Frame(number); io.AddKeyEvent(ImGuiKey.A, false); io.AddKeyEvent(ImGuiKey.ModCtrl, false); Frame(number); foreach (var c in "4567") io.AddInputCharacter(c); Idle(6); Shot("插件-正在输入数字");
+        io.AddKeyEvent(ImGuiKey.Enter, true); Idle(2); io.AddKeyEvent(ImGuiKey.Enter, false); Idle(4); Console.WriteLine("数字框输入 4567 后的值: " + other.Wide);
+        Shot("插件-输入后"); system.RemoveWindow(other); installer.IsOpen = true; Idle(6);
     }
 
     private static void Menus(PluginInstallerWindow installer)

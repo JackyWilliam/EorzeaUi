@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>EorzeaUi</AssemblyName>
-    <Version>0.6.1.0</Version>
+    <Version>0.6.2.0</Version>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- 国服启动器的目录名与国际服不同，SDK 默认只找国际服。 -->
     <DalamudLibPath Condition="Exists('$(AppData)\XIVLauncherCN\addon\Hooks\dev\')">$(AppData)\XIVLauncherCN\addon\Hooks\dev\</DalamudLibPath>
