@@ -219,7 +219,7 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -310,7 +310,47 @@ internal static unsafe class CoreWork
         // 输入框里的字不经过上面记录文字的函数，按右边标签的位置往左找
         var number = TextAt("Update Interval (ms)") - new Vector2(ImGui.CalcTextSize("Update Interval (ms)").X * .5f + 130, 0); Click(number.X, number.Y); io.AddKeyEvent(ImGuiKey.ModCtrl, true); io.AddKeyEvent(ImGuiKey.A, true); Frame(number); io.AddKeyEvent(ImGuiKey.A, false); io.AddKeyEvent(ImGuiKey.ModCtrl, false); Frame(number); foreach (var c in "4567") io.AddInputCharacter(c); Idle(6); Shot("插件-正在输入数字");
         io.AddKeyEvent(ImGuiKey.Enter, true); Idle(2); io.AddKeyEvent(ImGuiKey.Enter, false); Idle(4); Console.WriteLine("数字框输入 4567 后的值: " + other.Wide);
+        var plus = TextAt("Update Interval (ms)") - new Vector2(ImGui.CalcTextSize("Update Interval (ms)").X * .5f + 18, 0); for (var i = 0; i < 4; i++) Frame(plus); Shot("插件-指着加号"); Idle(4);
         Shot("插件-输入后"); system.RemoveWindow(other); installer.IsOpen = true; Idle(6);
+    }
+
+    // 照 Wrath Combo 的写法搬一份侧边栏：文字居中，放在表格里的子窗口，左下角另叠一个收起按钮
+    private sealed class WrathLike() : Window("Wrath 侧边栏")
+    {
+        public int Page, Folded;
+        public override void Draw()
+        {
+            var high = ImGui.GetContentRegionAvail().Y; ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(4, 0));
+            if (ImGui.BeginTable("###MainTable", 2, ImGuiTableFlags.Resizable))
+            {
+                ImGui.TableSetupColumn("##LeftColumn", ImGuiTableColumnFlags.WidthFixed, 135); ImGui.TableNextColumn(); var room = ImGui.GetContentRegionAvail();
+                ImGui.PushStyleVar(ImGuiStyleVar.SelectableTextAlign, new Vector2(.5f, .5f));
+                if (ImGui.BeginChild("###WrathLeftSide", new Vector2(room.X, high), false, (ImGuiWindowFlags)43))
+                {
+                    ImGui.Dummy(new(125, 60)); ImGui.Spacing(); ImGui.Separator(); ImGui.Spacing();
+                    foreach (var (name, i) in new[] { "PvE 功能", "PvP 功能", "自动循环", "自定义操作", "设置", "关于" }.Select((x, i) => (x, i))) { if (ImGui.Selectable(name, Page == i)) Page = i; ImGui.Spacing(); if (i == 3) { ImGui.Spacing(); ImGui.Spacing(); } }
+                }
+                ImGui.EndChild(); ImGui.PopStyleVar();
+                ImGui.TableSetupColumn("##RightColumn", ImGuiTableColumnFlags.WidthStretch); ImGui.TableNextColumn(); ImGui.Text("右边的内容");
+                ImGui.EndTable();
+            }
+            var at = ImGui.GetCursorPos(); at.X = 12; at.Y = ImGui.GetContentRegionMax().Y - 45; ImGui.SetCursorPos(at);
+            var pad = ImGui.GetStyle().FramePadding; Vector2 sign; using (Service<InterfaceManager>.Get().IconFontHandle!.Push()) sign = ImGui.CalcTextSize("\uf0d9");
+            if (ImGui.BeginChild("ButtonOverlay", new Vector2(sign.X * 2 + pad.X * 2, sign.Y + 10 + pad.Y * 2), false, (ImGuiWindowFlags)136))
+            {
+                ImGui.SetWindowFontScale(1.5f); using (Service<InterfaceManager>.Get().IconFontHandle!.Push()) if (ImGui.Button("\uf0d9##CollapseButton")) Folded++;
+                Fold = (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2; ImGui.SetWindowFontScale(1);
+            }
+            ImGui.EndChild(); ImGui.PopStyleVar();
+        }
+        public Vector2 Fold;
+    }
+    private static void WrathSide(PluginInstallerWindow installer)
+    {
+        installer.IsOpen = false; var other = new WrathLike { IsOpen = true, Position = new(40, 40), Size = new(700, 420), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("Wrath-平时");
+        foreach (var name in new[] { "自动循环", "关于" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("Wrath-" + name); }
+        for (var i = 0; i < 12; i++) Frame(other.Fold); Shot("Wrath-收起");
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); Shot("底部-平时"); foreach (var name in new[] { "更新插件", "刷新列表" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("底部-" + name); }
     }
 
     // 右下角的通知用卫月自己的代码画，文字颜色在它里面写死了，只有真的跑一遍才看得出清不清楚

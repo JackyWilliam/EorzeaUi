@@ -42,6 +42,19 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     // 游戏里悬停是整体加亮 16/255。ImGui 只能把贴图乘暗、不能加亮，用一层同形状的淡白代替。
     private static uint Glow => U32(new(1, 1, 1, .085f));
 
+    // 按钮是深色的，只蒙一层淡白几乎看不出指着哪个（用户反馈过），所以提亮之外再描一圈选中项那种金边。
+    private static void Shine(ImDrawListPtr draw, Vector2 min, Vector2 max, float round)
+    {
+        draw.AddRectFilled(min, max, U32(new(1, .88f, .64f, .17f)), round);
+        draw.AddRect(min, max, U32(new(.97f, .79f, .42f, .95f)), round, ImDrawFlags.None, 1.5f * Scale);
+    }
+
+    private static void Shine(ImDrawListPtr draw, Vector2 center, float radius)
+    {
+        draw.AddCircleFilled(center, radius, U32(new(1, .88f, .64f, .17f)));
+        draw.AddCircle(center, radius, U32(new(.97f, .79f, .42f, .95f)), 0, 1.5f * Scale);
+    }
+
     private void Part(ImDrawListPtr draw, string name, Vector2 source, Vector2 size, Vector2 min, Vector2 max, Vector4 tint)
     {
         if (resolve(name) is { } texture) draw.AddImage(texture, min, max, source / Atlas[name], (source + size) / Atlas[name], U32(tint));
@@ -92,7 +105,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         Vector2 faceMin = from + new Vector2(3, 2) * unit, faceMax = new(to.X - 3 * unit, top + 22 * unit);
         // 插件自己指定的颜色（红色删除、绿色启用等）是有含义的，叠一层保留下来。
         if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = .45f * color.W }), 10 * unit);
-        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, 10 * unit);
+        if (hovered && !disabled) Shine(draw, faceMin, faceMax, 10 * unit);
     }
 
     // 方形底：游戏里传送界面那种高按钮
@@ -103,7 +116,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         Nine(draw, "BgParts", new(33, 65), new(32, 32), min, max, new(10), s, Tint(disabled));
         Vector2 faceMin = min + new Vector2(3 * s), faceMax = max - new Vector2(3 * s);
         if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = .45f * color.W }), 4 * s);
-        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, 4 * s);
+        if (hovered && !disabled) Shine(draw, faceMin, faceMax, 4 * s);
     }
 
     // 圆形底：游戏的圆按钮都自带图标，没有空白的。取长条按钮的左右两个圆头拼起来，正好是同一种材质的圆。
@@ -112,7 +125,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 18); var unit = 1.06f * s; var center = (min + max) * .5f + new Vector2(0, held ? s : 0);
         Three(draw, "ButtonA", default, new(100, 28), center - new Vector2(13, 12) * unit, center + new Vector2(13, 16) * unit, 16, 16, Tint(disabled));
         if (meaning is { } color) draw.AddCircleFilled(center, 10 * unit, U32(color with { W = .45f * color.W }));
-        if (hovered && !disabled) draw.AddCircleFilled(center, 10 * unit, Glow);
+        if (hovered && !disabled) Shine(draw, center, 10 * unit);
     }
 
     public readonly record struct Round(Vector2 At, float Size);
@@ -178,7 +191,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     }
 
     public static void CircleGlow(ImDrawListPtr draw, Vector2 from, Vector2 to)
-        => draw.AddCircleFilled((from + to) * .5f - new Vector2(0, .7f * (to.X - from.X) / 28), (to.X - from.X) * .37f, Glow);
+        => Shine(draw, (from + to) * .5f - new Vector2(0, .7f * (to.X - from.X) / 28), (to.X - from.X) * .37f);
 
     // 数字框旁的加减按钮
     public void Stepper(ImDrawListPtr draw, bool plus, Vector2 min, Vector2 max, bool held, bool hovered, bool disabled)
@@ -186,7 +199,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 20); var center = (min + max) * .5f + new Vector2(0, held ? s : 0);
         Vector2 from = center - new Vector2(14 * s), to = center + new Vector2(14 * s);
         Part(draw, "NumericStepperB", new(plus ? 28 : 0, 0), new(28), from, to, Tint(disabled));
-        if (hovered && !disabled) draw.AddRectFilled(from + new Vector2(4 * s), to - new Vector2(4 * s), Glow, 3 * s);
+        if (hovered && !disabled) Shine(draw, from + new Vector2(4 * s), to - new Vector2(4 * s), 3 * s);
     }
 
     // 输入框。贴图四周各有 4 像素透明边，左右外扩后可见边缘与控件范围对齐，高度与按钮的可见部分一样是 20。
@@ -207,7 +220,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 18);
         var top = MathF.Round((min.Y + max.Y) * .5f - 11 * s);
         Three(draw, "DropDownA", default, new(44, 23), new(min.X - s, top), new(max.X + 2 * s, top + 23 * s), 16, 16, Tint(disabled));
-        if (hovered && !disabled) draw.AddRectFilled(new(min.X + s, top + s), new(max.X - s, top + 21 * s), Glow, 10 * s);
+        if (hovered && !disabled) Shine(draw, new(min.X + s, top + s), new(max.X - s, top + 21 * s), 10 * s);
         if (arrow) Turned(draw, "DropDownA", new(44, 0), new(12), new(min.X + 6 * s, top + 5 * s), new(min.X + 18 * s, top + 17 * s), open ? 0 : 3, Tint(disabled));
     }
 
