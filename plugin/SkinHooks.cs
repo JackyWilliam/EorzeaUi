@@ -267,7 +267,22 @@ internal sealed unsafe class SkinHooks
         // 插件画菜单画到一半出错时，结束那一步可能没走到
         while (night.Count > 0) Dawn();
         render!();
+        Guard();
     }
+
+    // 最后一道保险：卫月把每条命令的数量原样交给显卡，一旦算错，轻则卡死重则闪退。越界的命令宁可不画。
+    private void Guard()
+    {
+        var data = ImGui.GetDrawData(); var bad = 0;
+        for (var n = 0; n < data.CmdListsCount; n++)
+        {
+            ImDrawListPtr list = data.CmdLists[n];
+            foreach (ref var command in new Span<ImDrawCmd>(list.CmdBuffer.Data, list.CmdBuffer.Size))
+                if ((ulong)command.IdxOffset + command.ElemCount > (ulong)list.IdxBuffer.Size) { command.ElemCount = 0; bad++; }
+        }
+        if (bad > 0 && !guarded) { guarded = true; fail(new InvalidOperationException($"有 {bad} 条绘制命令越界，已跳过")); }
+    }
+    private bool guarded;
 
     private static readonly Dictionary<(nint Font, float U, float V), char> glyphs = [];
 
@@ -411,7 +426,7 @@ internal sealed unsafe class SkinHooks
         // 横跨表格各列的选中行画在表格的背景通道里，不能这样插入，保持平涂的金色。
         if (!dark && (!Active || !Untouched(ImGuiCol.Header)) || (flags & (int)ImGuiSelectableFlags.SpanAllColumns) != 0) return selectable!(label, selected, flags, size);
         var draw = ImGui.GetWindowDrawList();
-        int commands = draw.CmdBuffer.Size, start = draw.IdxBuffer.Size, corner = draw.VtxBuffer.Size;
+        int start = draw.IdxBuffer.Size, corner = draw.VtxBuffer.Size;
         byte pressed;
         using (new Hidden([ImGuiCol.Header, ImGuiCol.HeaderHovered, ImGuiCol.HeaderActive])) pressed = selectable!(label, selected, flags, size);
         var hovered = ImGui.IsItemHovered(); var amount = Lit(Context.LastItemData.ID, hovered);
@@ -423,14 +438,14 @@ internal sealed unsafe class SkinHooks
             // 和我们自己的边栏一样，指着时文字往右推一点。菜单和表格里的文字要上下对齐，不推；只占半行的也不推，免得碰到旁边的东西。
             var slide = !dark && ImGui.GetCurrentContext().CurrentTable.IsNull && (Current.Flags & (ImGuiWindowFlags.Popup | ImGuiWindowFlags.ChildMenu | ImGuiWindowFlags.Tooltip)) == 0 && max.X - min.X > (Current.WorkRect.Max.X - Current.WorkRect.Min.X) * .8f;
             if (slide) for (var i = corner; i < draw.VtxBuffer.Size; i++) { var point = draw.VtxBuffer[i]; point.Pos.X += 4 * GameArt.Scale * amount; draw.VtxBuffer[i] = point; }
-            Under(draw, commands - 1, start, Row);
+            Under(draw, start, Row);
         });
         return pressed;
     }
 
-    // 把 paint 画的东西垫到从 start 起的那些内容下面，first 是那些内容开头所在的命令。
+    // 把 paint 画的东西垫到从 start 起的那些内容下面。
     // 游戏字体的字分在好几张贴图上，一行字可能占好几条命令，每条都要留着自己的贴图，所以整段搬，不能只当成一条。
-    private static void Under(ImDrawListPtr draw, int first, int start, Action paint)
+    private static void Under(ImDrawListPtr draw, int start, Action paint)
     {
         var length = draw.IdxBuffer.Size - start;
         if (length == 0) { paint(); return; }
@@ -439,10 +454,12 @@ internal sealed unsafe class SkinHooks
         // 第一条命令要拆成“更早的内容”和“这一项”两条，多占一格；最后再留一条空的给后面的内容用
         draw.AddDrawCmd(); draw.AddDrawCmd();
         var all = new Span<ImDrawCmd>(draw.CmdBuffer.Data, draw.CmdBuffer.Size);
+        // 内容从哪条命令开始要按数量往回数，不能用画之前记下的命令序号：当前命令是空的、贴图又和更早一条相同时，
+        // ImGui 会删掉空命令、接着写进更早那条，记下的序号就错位了，减出来是负数，显卡会收到几十亿个索引。
+        var first = own; var earlier = -length; while (earlier < 0 && first > 0) earlier += (int)all[--first].ElemCount;
+        if (earlier < 0) return;
         var item = all[first..own].ToArray(); var under = all[own..^2].ToArray();
-        var rest = 0u; foreach (var command in item.AsSpan(1)) rest += command.ElemCount;
-        var mine = (uint)length - rest;
-        all[first].ElemCount -= mine; item[0].ElemCount = mine;
+        item[0].ElemCount -= (uint)earlier; all[first].ElemCount = (uint)earlier;
         under.CopyTo(all[(first + 1)..]); item.CopyTo(all[(first + 1 + under.Length)..]);
         // 表格合并各列时会按命令先后重新计算索引位置，所以索引本身也要跟着换先后，不能只改命令里的偏移。
         var indices = new Span<ushort>(draw.IdxBuffer.Data, draw.IdxBuffer.Size)[start..]; var letters = indices[..length].ToArray();

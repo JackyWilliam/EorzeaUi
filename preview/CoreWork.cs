@@ -96,7 +96,11 @@ internal static unsafe class CoreWork
             ImDrawListPtr list = data.CmdLists[n]; var next = 0u; var good = true;
             // 弹出对话框时，ImGui 自己会在最后把压暗背景的那块方片（6 个索引）挪到最前，这时内容都画完了，不算错
             var dim = list.CmdBuffer.Size > 0 && list.CmdBuffer[0].ElemCount == 6 && list.CmdBuffer[0].IdxOffset + 6 == list.IdxBuffer.Size && list.IdxBuffer.Size > 6;
-            for (var i = dim ? 1 : 0; i < list.CmdBuffer.Size; i++) { good &= list.CmdBuffer[i].ElemCount == 0 || list.CmdBuffer[i].IdxOffset == next; next += list.CmdBuffer[i].ElemCount; }
+            for (var i = dim ? 1 : 0; i < list.CmdBuffer.Size; i++) 
+            {
+                // 数量是无符号的，算成负数时加起来照样对得上，所以每条都要单独看有没有超出索引总数
+                var command = list.CmdBuffer[i]; good &= command.ElemCount == 0 || command.IdxOffset == next && (ulong)command.IdxOffset + command.ElemCount <= (ulong)list.IdxBuffer.Size; next += command.ElemCount;
+            }
             lists++; if (good && next == list.IdxBuffer.Size - (dim ? 6 : 0)) continue;
             // 说清是哪个窗口，才好找原因
             if (broken++ < 3) Console.WriteLine($"接不上: {System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)list.Handle->OwnerName)} 索引 {list.IdxBuffer.Size} 命令 {string.Join(" ", Enumerable.Range(0, list.CmdBuffer.Size).Select(i => $"{list.CmdBuffer[i].IdxOffset}+{list.CmdBuffer[i].ElemCount}"))}");
@@ -220,7 +224,7 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Updating(installer, core, art, quick); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -396,6 +400,25 @@ internal static unsafe class CoreWork
             ImGui.SameLine(); using var main = ImRaii.Child("##main", -Vector2.One); ImGui.Text("右边的内容");
         }
     }
+    // 紧挨着的几行，前一行的末字和后一行的首字在同一张字体贴图上时，ImGui 会把空命令并回前一条，插高亮条时最容易算错命令
+    private sealed class PlainList() : Window("紧挨着的列表")
+    {
+        public static readonly string[] Names = ["金色选", "中深", "选行", "绘金一", "深图中", "色行", "图选", "金选中"];
+        public int Page;
+        public override void Draw()
+        {
+            for (var i = 0; i < Names.Length; i++) if (ImGui.Selectable(Names[i], Page == i)) Page = i;
+            using var side = ImRaii.Child("##inner", new Vector2(200, 0), true); if (side) for (var i = 0; i < Names.Length; i++) ImGui.Selectable(Names[i] + "##2", Page == i);
+        }
+    }
+    private static void Packed(PluginInstallerWindow installer)
+    {
+        installer.IsOpen = false; var other = new PlainList { IsOpen = true, Position = new(40, 40), Size = new(400, 460), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); var before = broken;
+        for (var i = 0; i < PlainList.Names.Length; i++) { other.Page = i; var at = TextAt(PlainList.Names[(i + 3) % PlainList.Names.Length]); for (var n = 0; n < 6; n++) Frame(at); }
+        Console.WriteLine($"紧挨着的列表逐行指过去，命令算错 {broken - before} 次（应为 0）"); if (broken == before) Shot("紧挨着的列表");
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8);
+    }
+
     private static void NyaSide(PluginInstallerWindow installer)
     {
         installer.IsOpen = false; var other = new NyaLike(installer.imageCache.DefaultIcon.Handle) { IsOpen = true, Position = new(40, 40), Size = new(560, 560), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("Nya-平时");
