@@ -34,7 +34,7 @@ namespace EorzeaUi.Windows
             {
                 if (++failures >= 5) { fail(exception); return; }
                 pause = Environment.TickCount64 + 500;
-                Log.Warning(exception, "艾欧泽亚界面的窗口没画完，稍后重试");
+                Log.Warning(exception, "FFUI 的窗口没画完，稍后重试");
             }
         }
 

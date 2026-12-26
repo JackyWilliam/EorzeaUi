@@ -16,7 +16,8 @@ namespace EorzeaUi;
 
 public sealed class Plugin : IDalamudPlugin
 {
-    private const string Command = "/eorzeaui";
+    // 插件原来叫“艾欧泽亚界面”，旧命令照样能用，只是不再列在命令说明里
+    private const string Command = "/ffui", OldCommand = "/eorzeaui";
     // 内部函数的参数只在这个版本上核对过。版本变了还照旧拦截可能让游戏崩溃，宁可不启用。
     private const string TestedImGui = "1.88";
 
@@ -77,7 +78,7 @@ public sealed class Plugin : IDalamudPlugin
         windows = new(art, quick, exception =>
         {
             log.Error(exception, "新窗口出错，已换回原版");
-            chat.PrintError($"[艾欧泽亚界面] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）");
+            chat.PrintError($"[FFUI] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）");
         });
         try
         {
@@ -87,13 +88,15 @@ public sealed class Plugin : IDalamudPlugin
             {
                 Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
             };
+            hooks.Warn = exception => log.Warning(exception, "文字按底色换深浅出错，已停用这一项");
             if (hooks.Missing.Count > 0) log.Warning("这些控件没有找到入口，保持原样：{Missing}", string.Join(", ", hooks.Missing));
             // 全部入口都记下原函数之后再一起启用，否则绘制线程可能先进到还没准备好的拦截里。
             hooker.Enable();
         }
         catch { hooker.Dispose(); large.Dispose(); throw; }
         _ = LoadTextures(provider, data);
-        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "开关 FF14 界面。/eorzeaui search 打开快捷搜索，/eorzeaui config 打开设置" });
+        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "开关 FF14 界面。/ffui search 打开快捷搜索，/ffui config 打开设置" });
+        commands.AddHandler(OldCommand, new CommandInfo(OnCommand) { ShowInHelp = false });
         plugin.UiBuilder.Draw += Tick;
         plugin.UiBuilder.OpenMainUi += OpenSearch;
         plugin.UiBuilder.OpenConfigUi += OpenPanel;
@@ -140,8 +143,8 @@ public sealed class Plugin : IDalamudPlugin
         if (failure is { } exception)
         {
             failure = null; halted = true;
-            log.Error(exception, "艾欧泽亚界面绘制失败，已自动关闭");
-            chat.PrintError($"[艾欧泽亚界面] 出错，已自动关闭：{exception.Message}（输入 {Command} 可重试）");
+            log.Error(exception, "FFUI 绘制失败，已自动关闭");
+            chat.PrintError($"[FFUI] 出错，已自动关闭：{exception.Message}（输入 {Command} 可重试）");
         }
         // 手动关掉过一次就算处理过那次错误，再打开时重新尝试
         if (!options.Skin) halted = false;
@@ -205,7 +208,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OpenSearch()
     {
         try { search.ToggleSearch(); }
-        catch (Exception exception) { log.Error(exception, "快捷搜索打不开"); chat.PrintError($"[艾欧泽亚界面] 快捷搜索打不开：{exception.Message}"); }
+        catch (Exception exception) { log.Error(exception, "快捷搜索打不开"); chat.PrintError($"[FFUI] 快捷搜索打不开：{exception.Message}"); }
     }
 
     private void OpenPanel() => panel.IsOpen = true;
@@ -216,7 +219,7 @@ public sealed class Plugin : IDalamudPlugin
         plugin.UiBuilder.Draw -= Tick;
         plugin.UiBuilder.OpenMainUi -= OpenSearch;
         plugin.UiBuilder.OpenConfigUi -= OpenPanel;
-        commands.RemoveHandler(Command);
+        commands.RemoveHandler(Command); commands.RemoveHandler(OldCommand);
         windows.Detach();
         Restore();
         hooker.Dispose();

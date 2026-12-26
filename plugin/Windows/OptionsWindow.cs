@@ -10,7 +10,7 @@ internal sealed class OptionsWindow : Window
     private readonly QuickSearch quick;
     private readonly Action save;
 
-    public OptionsWindow(Options options, QuickSearch quick, Action save) : base("艾欧泽亚界面", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
+    public OptionsWindow(Options options, QuickSearch quick, Action save) : base("FFUI", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
     {
         this.options = options; this.quick = quick; this.save = save;
     }
@@ -20,7 +20,7 @@ internal sealed class OptionsWindow : Window
         RespectCloseHotkey = !quick.KeepOpen;
         var skin = options.Skin;
         if (ImGui.Checkbox("使用 FF14 界面", ref skin)) { options.Skin = skin; save(); }
-        QuickSearch.Note("包括控件皮肤和重新排版的窗口。也可以输入 /eorzeaui 开关。");
+        QuickSearch.Note("包括控件皮肤和重新排版的窗口。也可以输入 /ffui 开关。");
         ImGui.Separator();
         quick.Keys();
         ImGui.Separator();

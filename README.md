@@ -1,4 +1,6 @@
-# 艾欧泽亚界面（EorzeaUi）
+# FFUI
+
+原名“艾欧泽亚界面”，内部名仍是 `EorzeaUi`。
 
 卫月（Dalamud）插件：把卫月和其他插件的窗口换成 FF14 原版界面的样子，并重新排版卫月自带的窗口，另带一个快捷搜索。
 
@@ -7,10 +9,11 @@
 ## 功能
 
 - **皮肤**：窗口、按钮、进度条、下拉栏、标签页、复选框、滑条和菜单，都用本机游戏里的界面贴图画。贴图在运行时读取，不随插件分发，也不在这个仓库里。
+- **文字自动换深浅**：按每段字下面实际的颜色判断，底太深换浅字，底太浅换深字；看得清的、带描边的和压在图片上的不动。
 - **重排的窗口**：插件安装器、卫月设置、日志窗口、标题菜单、开发者工具、样式编辑器、插件性能。
 - **快捷搜索**：默认 Ctrl+Shift+T，找插件、设置和聊天命令；装了 [DACT](https://github.com/JackyWilliam/DalamudActCompat) 时也能调用它的功能。
 
-聊天命令：`/eorzeaui` 开关皮肤，`/eorzeaui search` 打开快捷搜索，`/eorzeaui config` 打开设置。
+聊天命令：`/ffui` 开关皮肤，`/ffui search` 打开快捷搜索，`/ffui config` 打开设置。旧命令 `/eorzeaui` 仍可用。
 
 ## 目录
 
@@ -39,7 +42,7 @@ dotnet build plugin\EorzeaUi.csproj -c Release
 bash check.sh
 ```
 
-编译后四组检查同时跑，约二十秒，渲染结果在 `out/`。检查依赖本机环境，换电脑要改路径：
+编译后四组检查同时跑，约二十秒，渲染结果在 `out/`。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
 
 - `check.sh`、`run-windows.ps1`：.NET SDK 和游戏 `sqpack` 的位置。
 - `preview/Preview.csproj`：DACT 源码的位置，要用到它测试里的两个渲染文件。

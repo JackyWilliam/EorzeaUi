@@ -47,7 +47,7 @@ internal sealed class QuickSearch(Options options, SearchHotkey hotkey, GameArt 
     // 本插件的源码库是私有的，给别人的仓库链接用同一作者的 DACT。这一页在卫月设置里，所以要写明是哪个插件的。
     public static void Author()
     {
-        ImGui.AlignTextToFramePadding(); ImGui.Text("艾欧泽亚界面");
+        ImGui.AlignTextToFramePadding(); ImGui.Text("FFUI");
         Link("作者的 GitHub", "https://github.com/JackyWilliam"); Link("DACT 仓库", "https://github.com/JackyWilliam/DalamudActCompat");
     }
 

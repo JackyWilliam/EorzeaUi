@@ -194,7 +194,7 @@ internal sealed class SearchBox : Window
         yield return Page("插件耗时统计", "查看哪个插件拖慢游戏", "性能 卡顿 stats", ui.OpenPluginStats, FontAwesomeIcon.Clock);
         yield return Page("开发者工具", "查看游戏和卫月的内部数据", "数据窗口 data 开发", () => ui.OpenDataWindow(), FontAwesomeIcon.Wrench);
         yield return Page("快捷搜索的快捷键", "改成别的组合键，或者关掉", "键位 按键 改键 hotkey", openKeys, FontAwesomeIcon.Keyboard);
-        yield return Page("艾欧泽亚界面", "FF14 皮肤开关", "皮肤 eorzea", openOptions, FontAwesomeIcon.Palette);
+        yield return Page("FFUI", "FF14 皮肤开关", "皮肤 艾欧泽亚界面 eorzea", openOptions, FontAwesomeIcon.Palette);
     }
 
     private static IEnumerable<Entry> Plugins(DalamudInterface ui, PluginManager manager)

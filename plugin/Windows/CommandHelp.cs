@@ -50,7 +50,7 @@ internal static class CommandHelp
         return seen.Add(usage) ? new([usage], whole, true) : new([], line.Trim(), true);
     }
 
-    // 夹在一段话里的：引号括起来的，或者后面紧跟中文的，例如“/eorzeaui search 打开快捷搜索”。
+    // 夹在一段话里的：引号括起来的，或者后面紧跟中文的，例如“/ffui search 打开快捷搜索”。
     // 英文句子里参数和后文分不开，不猜，免得给出一条不存在的命令。
     private static IEnumerable<string> Inside(string name, string line)
         => Quoted.Matches(line).Select(x => (x.Index, Use: x.Groups["use"].Value))

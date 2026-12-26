@@ -377,8 +377,8 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
         else
         {
             // 皮肤开着时用户看不到这里的效果，不说清楚会以为没改成
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "编辑时艾欧泽亚皮肤会暂时关掉，关闭窗口后恢复");
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("这里改的是卫月自己的样式，关掉艾欧泽亚皮肤后才会用到");
+            ImGui.TextColored(ImGuiColors.DalamudGrey, "编辑时 FFUI 的皮肤会暂时关掉，关闭窗口后恢复");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("这里改的是卫月自己的样式，关掉 FFUI 的皮肤后才会用到");
         }
         const string close = "不保存，关闭";
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - ImGuiHelpers.GetButtonSize(close).X);
