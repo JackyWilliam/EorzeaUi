@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 
 namespace EorzeaUi;
 
@@ -56,6 +57,8 @@ internal sealed unsafe class SkinHooks
     private readonly ComboFn? combo; private readonly FrameFn? frame; private readonly ArrowFn? arrow; private readonly CheckMarkFn? checkMark; private readonly BeginFn? begin; private readonly CloseFn? close;
     private readonly CollapseFn? collapse; private readonly ScrollFn? scroll; private readonly TabBarFn? tabBar; private readonly TabSizeFn? tabSize; private readonly TabBackFn? tabBack; private readonly TabLabelFn? tabLabel;
     private readonly SliderFn? slider; private readonly TallSliderFn? tallSlider; private readonly SliderBehaviorFn? sliderBehavior; private readonly SelectableFn? selectable; private readonly TreeFn? tree;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void PushColorFn(int slot, Vector4* color);
+    private readonly PushColorFn? pushColor;
     private readonly SeparatorFn? separator; private readonly RenderFn? render; private readonly EndFn? end; private readonly NumberFn? number; private readonly InputFn? input;
     // 正在画的、插件自己配成深色的窗口和菜单，以及画它之前的颜色。里面可以再开菜单，所以是一摞。
     private readonly Stack<(uint Window, bool Paper, List<(int Slot, Vector4 Color)> Saved)> night = new();
@@ -79,9 +82,9 @@ internal sealed unsafe class SkinHooks
     {
         this.art = art; this.fail = fail;
         // 找不到入口的控件保持原样，不影响其余控件。
-        T? On<T>(string export, T detour) where T : Delegate
+        T? On<T>(string export, T detour, bool direct = false) where T : Delegate
         {
-            var address = CimguiTargets.Resolve(cimgui, export);
+            var address = direct ? CimguiTargets.Direct(cimgui, export) : CimguiTargets.Resolve(cimgui, export);
             if (address != 0) return hooker.Hook(address, detour);
             Missing.Add(export); return null;
         }
@@ -114,6 +117,7 @@ internal sealed unsafe class SkinHooks
         input = On<InputFn>("igInputTextEx", OnInput);
         render = On<RenderFn>("igRender", OnRender);
         end = On<EndFn>("igEnd", OnEnd);
+        pushColor = On<PushColorFn>("igPushStyleColor_Vec4", OnPushColor, true);
     }
 
     // 直接改样式再还原，不用 Push/Pop：Begin 会记录样式栈深度，跨 Begin 压栈会让插件的栈检查对不上。
@@ -184,6 +188,7 @@ internal sealed unsafe class SkinHooks
 
     private byte OnButton(byte* label, Vector2* size, int flags)
     {
+        if (InNotice && Color(ImGuiCol.Button).W == 0 && Caption(label) is { Length: 1 } sign) return NoticeButton(label, size, flags, sign[0]);
         // 完全透明的按钮是插件当文字或热区用的，保持原样。
         if (!Active || Color(ImGuiCol.Button).W == 0) return button!(label, size, flags);
         var fill = Color(ImGuiCol.Button); var ink = Color(ImGuiCol.Text);
@@ -579,8 +584,78 @@ internal sealed unsafe class SkinHooks
     private void OnEnd()
     {
         var mine = night.Count > 0 && Current.ID == night.Peek().Window;
+        if (InNotice) { Safe(FinishNotice); notice = 0; }
         end!();
         if (mine) Dawn();
+    }
+
+    // 正在画的那条卫月通知。通知按深色底设计，文字、进度和按钮的颜色都写死在卫月里，换成纸面后要逐样换掉。
+    private uint notice;
+    private bool InNotice => notice != 0 && !Current.IsNull && Current.ID == notice;
+
+    private void OnPushColor(int slot, Vector4* color)
+    {
+        if (slot != (int)ImGuiCol.Text || !Enabled || !InNotice) { pushColor!(slot, color); return; }
+        var ink = *color;
+        // 只换白和浅灰，插件自己加进通知里的彩色字不动。标题和正文是 0.9 以上，时间和来源是 0.8，换完仍分深浅。
+        if (Math.Min(ink.X, Math.Min(ink.Y, ink.Z)) > .75f && Math.Abs(ink.X - ink.Z) < .02f) ink = (ink.X > .85f ? Base[(int)ImGuiCol.Text] : EorzeaStyle.Muted) with { W = ink.W };
+        pushColor!(slot, &ink);
+    }
+
+    // 通知右上角的关闭和收起：换成游戏窗口的叉和箭头。原来是图标字体，鼠标不在通知上时整个透明。
+    private byte NoticeButton(byte* label, Vector2* size, int flags, char sign)
+    {
+        byte pressed;
+        using (new Hidden([ImGuiCol.Text, ImGuiCol.ButtonHovered, ImGuiCol.ButtonActive, ImGuiCol.Border])) pressed = button!(label, size, flags);
+        if (ImGui.IsItemVisible()) Safe(() =>
+        {
+            var draw = ImGui.GetWindowDrawList(); var s = GameArt.Scale; var center = Whole((ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) * .5f);
+            bool held = ImGui.IsItemActive(), hovered = ImGui.IsItemHovered();
+            // 圆形按钮用的白色光晕是给深色底配的，在纸面上看不出来，这里用选中项的金色
+            if (hovered) draw.AddCircleFilled(center, 14 * s, ImGui.GetColorU32(new Vector4(.95f, .75f, .36f, held ? .85f : .6f)), 32);
+            if (sign == (char)FontAwesomeIcon.Times) art.Close(draw, center, 23 * s, held, hovered);
+            else art.Arrow(draw, center, sign == (char)FontAwesomeIcon.ChevronUp ? ImGuiDir.Up : ImGuiDir.Down, GameArt.ArrowKind.Dark, s);
+        });
+        return pressed;
+    }
+
+    // 通知的进度底色、倒计时和焦点框是直接画的方块，没有控件可接管，只能在通知画完时把那几块找出来改掉。
+    private void FinishNotice()
+    {
+        var window = Current; var draw = new ImDrawListPtr(window.DrawList); var s = GameArt.Scale; Vector2 min = window.Pos, max = window.Pos + window.Size;
+        var all = new Span<ImDrawVert>(draw.VtxBuffer.Data, draw.VtxBuffer.Size); var plain = ImGui.GetIO().Fonts.TexUvWhitePixel;
+        bool Flat(in ImDrawVert v) => Vector2.DistanceSquared(v.Uv, plain) < 1e-8f;
+        // 倒计时条总是最后画的那一块，贴着底边
+        var bar = all.Length >= 4 && Flat(all[^4]) && Flat(all[^2]) && Math.Abs(all[^2].Pos.Y - max.Y) < 1 && all[^4].Pos.Y > max.Y - 6 * s ? all[^4..] : default;
+        var span = bar.IsEmpty ? default : new Vector2(bar[0].Pos.X - min.X, bar[2].Pos.X - min.X) / (max.X - min.X);
+        foreach (ref var vertex in bar) vertex.Col = 0;
+        // 有倒计时条就不需要右上角的圆饼了；指着通知时那里是按钮，不能动
+        var corner = bar.IsEmpty || ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) ? 0 : ImGui.GetTextLineHeight() + ImGui.GetStyle().WindowPadding.Y * 2;
+        var done = 1f;
+        for (var i = 0; i < all.Length; i++)
+        {
+            ref var vertex = ref all[i]; uint tint = vertex.Col & 0xFFFFFF, alpha = vertex.Col >> 24;
+            if (tint == 0x666666) vertex.Col = 0;
+            if (!Flat(vertex) || alpha == 0) continue;
+            if (vertex.Pos.X > max.X - corner && vertex.Pos.Y < min.Y + corner && tint != 0xFFFFFF) vertex.Col = 0;
+            // 进度原来是一到两块 5% 到 10% 的白底，纸面上看不见；记下它到哪里，改用游戏的读条画。铺满说明没有进度或已经完成。
+            // 按钮的光晕也是很淡的白，所以还要求它从顶边（卫月把第二块的起点写在屏幕最上面）一直铺到底边。
+            if (tint != 0xFFFFFF || alpha > 26 || i + 3 >= all.Length) continue;
+            var part = all.Slice(i, 4); if (part[0].Pos.Y > min.Y + 1 || Math.Abs(part[2].Pos.Y - max.Y) > 1) continue;
+            done = Math.Clamp((part[2].Pos.X - min.X) / (max.X - min.X), 0, 1);
+            foreach (ref var point in part) point.Col = 0;
+            i += 3;
+        }
+        float left = min.X + 14 * s, right = max.X - 14 * s;
+        draw.PushClipRect(min, max, false);
+        if (done < .999f)
+        {
+            // 通知弹出时，卫月会让进度从 0 涨到当前值，没有进度的也一样。等淡入完再画读条，免得每条通知都闪一下。
+            if (ImGui.GetStyle().Alpha > .999f) art.Gauge(draw, new(left, max.Y - 11 * s), new(right, max.Y - 4 * s), done);
+        }
+        // 倒计时几乎每条通知都有，只用细线，免得像在报警；有读条时让给读条，两条叠在一起分不清
+        else if (span.Y > span.X) art.Line(draw, left + (right - left) * span.X, left + (right - left) * Math.Min(1, span.Y), max.Y - 5 * s);
+        draw.PopClipRect();
     }
 
     private void Dawn() { var colors = ImGui.GetStyle().Colors; foreach (var (slot, color) in night.Pop().Saved) colors[slot] = color; }
@@ -593,7 +668,9 @@ internal sealed unsafe class SkinHooks
         var popup = (kind & (ImGuiWindowFlags.Popup | ImGuiWindowFlags.Tooltip)) != 0;
         if (!popup && (kind & ImGuiWindowFlags.ChildWindow) != 0) return OnChild(name, open, flags);
         if (Unreadable(popup ? ImGuiCol.PopupBg : ImGuiCol.WindowBg)) return OnNight(name, open, flags, popup);
-        var ours = (kind & ImGuiWindowFlags.NoBackground) == 0 && Untouched(popup ? ImGuiCol.PopupBg : ImGuiCol.WindowBg);
+        // 卫月的通知把窗口底色乘了一层透明度，按颜色认不出来，所以看名字。
+        var note = pushColor is not null && end is not null && MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name).StartsWith("##NotifyMainWindow"u8);
+        var ours = note || (kind & ImGuiWindowFlags.NoBackground) == 0 && Untouched(popup ? ImGuiCol.PopupBg : ImGuiCol.WindowBg);
         // 插件用 SetNextWindowBgAlpha 指定的透明度会套在隐藏后的底色上，变成一层黑底；取出来改用在纸面上。
         ref var next = ref Context.NextWindowData;
         var alpha = (next.Flags & ImGuiNextWindowDataFlags.HasBgAlpha) != 0 ? next.BgAlphaVal : 1;
@@ -616,6 +693,7 @@ internal sealed unsafe class SkinHooks
         if (window.BeginCount > 1) return result;
         if (!ours) { skinned.Remove(window.ID); return result; }
         skinned.Add(window.ID);
+        if (note) notice = window.ID;
         if (!paper) return result;
         var bar = !popup && (kind & ImGuiWindowFlags.NoTitleBar) == 0 && !window.Collapsed;
         Safe(() => Behind(window, () =>

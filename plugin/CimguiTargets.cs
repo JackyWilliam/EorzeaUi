@@ -23,6 +23,10 @@ internal static unsafe class CimguiTargets
         return 0;
     }
 
+    // 有的导出函数和内部函数内容完全一样，编译时被合并成一份，导出地址就是函数本体，没有转发可找。
+    public static nint Direct(nint module, string export)
+        => !NativeLibrary.TryGetExport(module, export, out var address) ? 0 : *(byte*)address == 0xE9 ? Inside(module, address + 5 + *(int*)(address + 1)) : address;
+
     private static nint Inside(nint module, nint target)
     {
         var pe = (byte*)module + *(int*)((byte*)module + 0x3C);

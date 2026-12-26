@@ -82,7 +82,7 @@ internal static unsafe class CoreWork
     {
         io.AddMousePosEvent(mouse.X, mouse.Y);
         if (press != down) { io.AddMouseButtonEvent(0, press); down = press; }
-        texts.Clear(); ImGui.NewFrame(); system.Draw(); ImGui.Render(); Joined();
+        texts.Clear(); ImGui.NewFrame(); system.Draw(); notices?.Draw(); ImGui.Render(); Joined();
     }
 
     // 每个窗口的绘制命令必须首尾相接、正好用完全部索引。皮肤会往前面插东西，接不上时表格里的内容会全部画花。
@@ -187,6 +187,7 @@ internal static unsafe class CoreWork
         }
         foreach (var name in GameArt.Files) ids.Add(name, Texture(GameArt.PathFor(name, true)).Handle);
         var art = new GameArt(n => ids.TryGetValue(n, out var id) ? id : null);
+        gauge = ids["Parameter_Gauge"];
         // 图标和截图用游戏自带图标代替，只为看版面。
         Wrap GameIcon(int id) => Texture($"ui/icon/{id / 1000 * 1000:000000}/{id:000000}_hr1.tex");
 
@@ -218,7 +219,7 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -310,6 +311,45 @@ internal static unsafe class CoreWork
         var number = TextAt("Update Interval (ms)") - new Vector2(ImGui.CalcTextSize("Update Interval (ms)").X * .5f + 130, 0); Click(number.X, number.Y); io.AddKeyEvent(ImGuiKey.ModCtrl, true); io.AddKeyEvent(ImGuiKey.A, true); Frame(number); io.AddKeyEvent(ImGuiKey.A, false); io.AddKeyEvent(ImGuiKey.ModCtrl, false); Frame(number); foreach (var c in "4567") io.AddInputCharacter(c); Idle(6); Shot("插件-正在输入数字");
         io.AddKeyEvent(ImGuiKey.Enter, true); Idle(2); io.AddKeyEvent(ImGuiKey.Enter, false); Idle(4); Console.WriteLine("数字框输入 4567 后的值: " + other.Wide);
         Shot("插件-输入后"); system.RemoveWindow(other); installer.IsOpen = true; Idle(6);
+    }
+
+    // 右下角的通知用卫月自己的代码画，文字颜色在它里面写死了，只有真的跑一遍才看得出清不清楚
+    private static Dalamud.Interface.ImGuiNotification.Internal.NotificationManager? notices;
+    private static void Notices(PluginInstallerWindow installer)
+    {
+        var motion = Service<DalamudConfiguration>.Get(); var still = motion.ReduceMotions; motion.ReduceMotions = null;
+        installer.IsOpen = false; var manager = Service<Dalamud.Interface.ImGuiNotification.Internal.NotificationManager>.Get();
+        Set(manager, "notifications", new List<Dalamud.Interface.ImGuiNotification.Internal.ActiveNotification>()); Set(manager, "pendingNotifications", new System.Collections.Concurrent.ConcurrentBag<Dalamud.Interface.ImGuiNotification.Internal.ActiveNotification>());
+        Set(manager, "gameGui", Service<Dalamud.Game.Gui.GameGui>.Get()); Set(manager, "configuration", Service<DalamudConfiguration>.Get()); Set(manager, "IconFontAwesomeFontHandle", Service<InterfaceManager>.Get().IconFontHandle);
+        notices = manager;
+        Dalamud.Interface.ImGuiNotification.IActiveNotification Add(string title, string content, Dalamud.Interface.ImGuiNotification.NotificationType type, float progress = 1, bool small = false)
+        {
+            var one = manager.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification { Title = title, Content = content, Type = type, Progress = progress, Minimized = small, InitialDuration = TimeSpan.FromMinutes(1) }); Frame(Away); return one;
+        }
+        var first = Add("插件重载", "“开发中的插件”已重新加载。", Dalamud.Interface.ImGuiNotification.NotificationType.Success);
+        Shot("通知-淡入"); Thread.Sleep(150); Frame(Away); Shot("通知-淡入一半"); Console.WriteLine("弹出时画了几个读条: " + Gauges() + "（应为 0）");
+        Add("更新插件", "正在下载 3 / 8", Dalamud.Interface.ImGuiNotification.NotificationType.Info, .4f);
+        Add("加载失败", "有插件没能加载，请查看日志。", Dalamud.Interface.ImGuiNotification.NotificationType.Error);
+        var act = Add("有可用更新", "2 个插件可以更新。", Dalamud.Interface.ImGuiNotification.NotificationType.Warning); act.DrawActions += _ => { if (ImGui.Button("打开插件安装器")) pressed++; };
+        Add("收起的通知", "收起后只剩一行", Dalamud.Interface.ImGuiNotification.NotificationType.Info, 1, true);
+        Thread.Sleep(700); Idle(6); Shot("通知-平时"); var over = TextAt("插件重载"); for (var i = 0; i < 6; i++) Frame(over); Shot("通知-悬停");
+        Tap("打开插件安装器"); Console.WriteLine("点通知里的按钮: " + pressed + " 次（应为 1）");
+        motion.ReduceMotions = true; Idle(6); Shot("通知-减少动画"); motion.ReduceMotions = null; Idle(2);
+        // 换了样子的收起和关闭还要真的能用。按钮在右上角，各占 48 宽
+        over = TextAt("插件重载") + new Vector2(0, -32); over.X = io.DisplaySize.X - 20 - 24; for (var i = 0; i < 6; i++) Frame(over); Shot("通知-指着关闭"); Console.WriteLine("指着关闭时画了几个读条: " + Gauges() + "（应为 1，只有更新那条有进度）");
+        for (var i = 0; i < 6; i++) Frame(over - new Vector2(48, 0)); Shot("通知-指着收起");
+        Click(over.X - 48, over.Y); Thread.Sleep(450); Idle(6); Console.WriteLine("点收起后: " + (first.Minimized ? "收起了" : "没反应，不对")); Shot("通知-点收起");
+        over.Y = io.DisplaySize.Y - 20 - 24; Click(over.X, over.Y); Thread.Sleep(450); Idle(6); Console.WriteLine("点关闭后: " + (first.DismissReason is null || Has("插件重载") ? "没关掉，不对" : "关掉了")); motion.ReduceMotions = still;
+        notices = null; installer.IsOpen = true; Idle(6);
+    }
+    private static int pressed;
+    // 数一数有几个窗口用到了读条的贴图
+    private static ImTextureID gauge;
+    private static int Gauges()
+    {
+        var data = ImGui.GetDrawData(); var count = 0;
+        for (var n = 0; n < data.CmdListsCount; n++) { ImDrawListPtr list = data.CmdLists[n]; if (Enumerable.Range(0, list.CmdBuffer.Size).Any(i => list.CmdBuffer[i].TextureId == gauge && list.CmdBuffer[i].ElemCount > 0)) count++; }
+        return count;
     }
 
     private static void Menus(PluginInstallerWindow installer)
