@@ -350,7 +350,7 @@ internal static unsafe class CoreWork
         installer.IsOpen = false; var other = new WrathLike { IsOpen = true, Position = new(40, 40), Size = new(700, 420), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("Wrath-平时");
         foreach (var name in new[] { "自动循环", "关于" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("Wrath-" + name); }
         for (var i = 0; i < 12; i++) Frame(other.Fold); Shot("Wrath-收起");
-        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); Shot("底部-平时"); foreach (var name in new[] { "更新插件", "刷新列表" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("底部-" + name); }
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); Shot("底部-平时"); foreach (var name in new[] { "所有插件", "更新日志" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("侧栏-" + name); } foreach (var name in new[] { "更新插件", "刷新列表" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("底部-" + name); }
     }
 
     // 右下角的通知用卫月自己的代码画，文字颜色在它里面写死了，只有真的跑一遍才看得出清不清楚

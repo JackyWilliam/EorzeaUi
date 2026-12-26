@@ -695,6 +695,9 @@ internal sealed unsafe class SkinHooks
         skinned.Add(window.ID);
         if (note) notice = window.ID;
         if (!paper) return result;
+        // 和游戏一样，正在操作的窗口有黄铜边。使用说明和通知是一闪而过的弹出界面，用户要极简，不加；快捷搜索自己画底，不走这里。
+        var nav = Context.NavWindow;
+        if (sheet == GameArt.Paper.Window && !popup && !note && !title.EndsWith("###EorzeaUiGuide"u8) && nav != null && nav->RootWindowPopupTree == window.RootWindowPopupTree) sheet = GameArt.Paper.Focused;
         var bar = !popup && (kind & ImGuiWindowFlags.NoTitleBar) == 0 && !window.Collapsed;
         Safe(() => Behind(window, () =>
         {

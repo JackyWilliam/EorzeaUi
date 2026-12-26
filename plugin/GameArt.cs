@@ -16,6 +16,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         ["TextInputA"] = new(72, 24), ["NumericStepperB"] = new(80, 28), ["SliderGaugeHorizontalA"] = new(56, 16), ["ScrollBarA"] = new(8, 16),
         ["ListItemA"] = new(64, 44), ["ListItemB"] = new(48, 52), ["ListA"] = new(32, 48), ["ListB"] = new(32, 64), ["BgParts"] = new(178, 98), ["CircleButtons"] = new(252, 160),
         ["WindowA_Button"] = new(60, 28), ["WindowA_Line"] = new(32, 4), ["Parameter_Gauge"] = new(160, 152), ["Title"] = new(256, 152),
+        ["WindowA_BgSelected_Corner"] = new(32, 96), ["WindowA_BgSelected_H"] = new(32, 96), ["WindowA_BgSelected_V"] = new(32, 32), ["WindowA_BgSelected_HV"] = new(32, 32),
         ["WindowA_BgNormal_Corner"] = new(32, 96), ["WindowA_BgNormal_H"] = new(32, 96), ["WindowA_BgNormal_V"] = new(32, 32), ["WindowA_BgNormal_HV"] = new(32, 32),
         ["WindowF_BgNormal_Corner"] = new(32, 96), ["WindowF_BgNormal_H"] = new(32, 96), ["WindowF_BgNormal_V"] = new(32, 32), ["WindowF_BgNormal_HV"] = new(32, 32),
         ["WindowH_Bg_Corner"] = new(32, 32), ["WindowH_Bg_H"] = new(16, 32), ["WindowH_Bg_V"] = new(32, 8), ["WindowH_Bg_HV"] = new(16, 8),
@@ -41,19 +42,6 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     private static Vector4 Tint(bool disabled) => disabled ? new(.5f, .5f, .5f, 1) : White;
     // 游戏里悬停是整体加亮 16/255。ImGui 只能把贴图乘暗、不能加亮，用一层同形状的淡白代替。
     private static uint Glow => U32(new(1, 1, 1, .085f));
-
-    // 按钮是深色的，只蒙一层淡白几乎看不出指着哪个（用户反馈过），所以提亮之外再描一圈选中项那种金边。
-    private static void Shine(ImDrawListPtr draw, Vector2 min, Vector2 max, float round)
-    {
-        draw.AddRectFilled(min, max, U32(new(1, .88f, .64f, .17f)), round);
-        draw.AddRect(min, max, U32(new(.97f, .79f, .42f, .95f)), round, ImDrawFlags.None, 1.5f * Scale);
-    }
-
-    private static void Shine(ImDrawListPtr draw, Vector2 center, float radius)
-    {
-        draw.AddCircleFilled(center, radius, U32(new(1, .88f, .64f, .17f)));
-        draw.AddCircle(center, radius, U32(new(.97f, .79f, .42f, .95f)), 0, 1.5f * Scale);
-    }
 
     private void Part(ImDrawListPtr draw, string name, Vector2 source, Vector2 size, Vector2 min, Vector2 max, Vector4 tint)
     {
@@ -105,7 +93,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         Vector2 faceMin = from + new Vector2(3, 2) * unit, faceMax = new(to.X - 3 * unit, top + 22 * unit);
         // 插件自己指定的颜色（红色删除、绿色启用等）是有含义的，叠一层保留下来。
         if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = .45f * color.W }), 10 * unit);
-        if (hovered && !disabled) Shine(draw, faceMin, faceMax, 10 * unit);
+        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, 10 * unit);
     }
 
     // 方形底：游戏里传送界面那种高按钮
@@ -116,7 +104,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         Nine(draw, "BgParts", new(33, 65), new(32, 32), min, max, new(10), s, Tint(disabled));
         Vector2 faceMin = min + new Vector2(3 * s), faceMax = max - new Vector2(3 * s);
         if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = .45f * color.W }), 4 * s);
-        if (hovered && !disabled) Shine(draw, faceMin, faceMax, 4 * s);
+        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, 4 * s);
     }
 
     // 圆形底：游戏的圆按钮都自带图标，没有空白的。取长条按钮的左右两个圆头拼起来，正好是同一种材质的圆。
@@ -125,7 +113,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 18); var unit = 1.06f * s; var center = (min + max) * .5f + new Vector2(0, held ? s : 0);
         Three(draw, "ButtonA", default, new(100, 28), center - new Vector2(13, 12) * unit, center + new Vector2(13, 16) * unit, 16, 16, Tint(disabled));
         if (meaning is { } color) draw.AddCircleFilled(center, 10 * unit, U32(color with { W = .45f * color.W }));
-        if (hovered && !disabled) Shine(draw, center, 10 * unit);
+        if (hovered && !disabled) draw.AddCircleFilled(center, 10 * unit, Glow);
     }
 
     public readonly record struct Round(Vector2 At, float Size);
@@ -191,7 +179,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     }
 
     public static void CircleGlow(ImDrawListPtr draw, Vector2 from, Vector2 to)
-        => Shine(draw, (from + to) * .5f - new Vector2(0, .7f * (to.X - from.X) / 28), (to.X - from.X) * .37f);
+        => draw.AddCircleFilled((from + to) * .5f - new Vector2(0, .7f * (to.X - from.X) / 28), (to.X - from.X) * .37f, Glow);
 
     // 数字框旁的加减按钮
     public void Stepper(ImDrawListPtr draw, bool plus, Vector2 min, Vector2 max, bool held, bool hovered, bool disabled)
@@ -199,7 +187,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 20); var center = (min + max) * .5f + new Vector2(0, held ? s : 0);
         Vector2 from = center - new Vector2(14 * s), to = center + new Vector2(14 * s);
         Part(draw, "NumericStepperB", new(plus ? 28 : 0, 0), new(28), from, to, Tint(disabled));
-        if (hovered && !disabled) Shine(draw, from + new Vector2(4 * s), to - new Vector2(4 * s), 3 * s);
+        if (hovered && !disabled) draw.AddRectFilled(from + new Vector2(4 * s), to - new Vector2(4 * s), Glow, 3 * s);
     }
 
     // 输入框。贴图四周各有 4 像素透明边，左右外扩后可见边缘与控件范围对齐，高度与按钮的可见部分一样是 20。
@@ -220,7 +208,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 18);
         var top = MathF.Round((min.Y + max.Y) * .5f - 11 * s);
         Three(draw, "DropDownA", default, new(44, 23), new(min.X - s, top), new(max.X + 2 * s, top + 23 * s), 16, 16, Tint(disabled));
-        if (hovered && !disabled) Shine(draw, new(min.X + s, top + s), new(max.X - s, top + 21 * s), 10 * s);
+        if (hovered && !disabled) draw.AddRectFilled(new(min.X + s, top + s), new(max.X - s, top + 21 * s), Glow, 10 * s);
         if (arrow) Turned(draw, "DropDownA", new(44, 0), new(12), new(min.X + 6 * s, top + 5 * s), new(min.X + 18 * s, top + 17 * s), open ? 0 : 3, Tint(disabled));
     }
 
@@ -434,7 +422,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     private static Vector2 Whole(Vector2 at) => new(MathF.Round(at.X), MathF.Round(at.Y));
 
     // 游戏的几种底：普通窗口（有无焦点两种边框）、提示、右键菜单、下拉列表、窗口里的内嵌面板。
-    public enum Paper { Window, Tip, Menu, Dark, List, Panel }
+    public enum Paper { Window, Focused, Tip, Menu, Dark, List, Panel }
 
     // 贴图四周有透明阴影和金属边。让纸面正好等于 ImGui 窗口范围、边框画到外面，内容就不会压住边框。
     public void Sheet(ImDrawListPtr draw, Paper paper, Vector2 min, Vector2 max, float alpha)
@@ -447,7 +435,8 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
             case Paper.Dark: Frame(draw, Night + "WindowH_Bg_", min - new Vector2(5, 4) * s, max + new Vector2(5, 8) * s, 16, 16, 16, false, alpha); break;
             case Paper.Menu: Frame(draw, "WindowH_Bg_", min - new Vector2(5, 4) * s, max + new Vector2(5, 8) * s, 16, 16, 16, false, alpha); break;
             case Paper.Tip: Frame(draw, "WindowF_BgNormal_", min - new Vector2(5, 5) * s, max + new Vector2(5, 6) * s, 16, 64, 32, true, alpha); break;
-            // 游戏给当前窗口用的是 WindowA_BgSelected，有 4 到 5 像素的金属边，用户觉得太厚，所以所有窗口都用没选中的这张。
+            // 游戏给正在操作的窗口套一圈黄铜边
+            case Paper.Focused: Frame(draw, "WindowA_BgSelected_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
             default: Frame(draw, "WindowA_BgNormal_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
         }
     }
