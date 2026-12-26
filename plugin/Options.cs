@@ -15,6 +15,8 @@ public sealed class Options : IPluginConfiguration
     // 默认 Ctrl+Shift+T，用户确认过没有冲突。DACT 的全局搜索默认是 Ctrl+Shift+K，两个一样会同时弹出来。
     public int Key { get; set; } = 'T';
     public Modifiers Modifiers { get; set; } = Modifiers.Ctrl | Modifiers.Shift;
+    // 快捷搜索里最近用过的条目，最新的在前，用来往前排
+    public List<string> Recent { get; set; } = [];
     // 看过快捷搜索的使用说明，之后不再自动弹出
     public bool GuideSeen { get; set; }
 }

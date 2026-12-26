@@ -29,18 +29,24 @@ internal sealed class SearchBox : Window
     private static readonly string[] Groups = ["DACT", "卫月", "插件", "DACT 设置", "卫月设置", "聊天命令"];
 
     // Get 和 Set 有值的是开关，选中后直接切换，不离开搜索框。Set 返回是否真的切换成功。
-    // Icon 不填就用这一组的图标；Owner 有值时用那个插件自己的图标。
-    internal sealed record Entry(int Group, string Title, string Where, string Keywords, Action Open, Func<bool>? Get = null, Func<bool, bool>? Set = null, FontAwesomeIcon Icon = FontAwesomeIcon.None, LocalPlugin? Owner = null)
+    // Icon 不填就用这一组的图标；Owner 有值时用那个插件自己的图标。Keywords 是名称的别的叫法，Notes 是整段说明，后者碰上了只算相关。
+    internal sealed record Entry(int Group, string Title, string Where, string Keywords, Action Open, Func<bool>? Get = null, Func<bool, bool>? Set = null, FontAwesomeIcon Icon = FontAwesomeIcon.None, LocalPlugin? Owner = null, string Notes = "")
     {
+        public string Key => Group + "\n" + Title;
         public FontAwesomeIcon Mark => Icon != FontAwesomeIcon.None ? Icon : Group switch { 3 or 4 => FontAwesomeIcon.Cog, 5 => FontAwesomeIcon.Comment, 2 => FontAwesomeIcon.BoxOpen, _ => FontAwesomeIcon.ChevronRight };
     }
 
     private readonly Options options;
     private readonly DactSearch dact;
     private readonly GameArt art;
-    private readonly Action openOptions, openKeys;
+    private readonly Action openOptions, openKeys, save;
     private readonly Func<IDisposable?> large;
-    private List<Entry> index = [], results = [];
+    private List<(Entry Entry, Matcher Matcher)> index = [];
+    private List<Entry> results = [];
+    // 每条结果归在哪个小标题下，和 results 一一对应
+    private List<string> heads = [];
+    // 打开搜索框那一刻的“最近用过”
+    private List<string> recent = [];
     private string query = "", notice = "";
     private int selected;
     private double openedAt;
@@ -57,23 +63,24 @@ internal sealed class SearchBox : Window
     // 每个开关圆点滑到的位置
     private readonly Dictionary<string, float> knobs = [];
 
-    public SearchBox(Options options, DactSearch dact, GameArt art, Action openOptions, Action openKeys, Func<IDisposable?> large) : base("快捷搜索###EorzeaUiSearch", Look)
+    public SearchBox(Options options, DactSearch dact, GameArt art, Action openOptions, Action openKeys, Func<IDisposable?> large, Action save) : base("快捷搜索###EorzeaUiSearch", Look)
     {
         // 用完就走的小窗口：Esc、再按一次快捷键、点旁边都能关，不需要叉
         ShowCloseButton = false;
-        this.options = options; this.dact = dact; this.art = art; this.openOptions = openOptions; this.openKeys = openKeys; this.large = large;
+        this.options = options; this.dact = dact; this.art = art; this.openOptions = openOptions; this.openKeys = openKeys; this.large = large; this.save = save;
         AllowPinning = false; AllowClickthrough = false; RespectCloseHotkey = true;
         // 开关动画自己做。卫月自带的淡入淡出更快，两套叠在一起会一顿一顿的；背景模糊是按原位置画的，缩放时会错开。
         DisableFadeInFadeOut = true; AllowBackgroundBlur = false;
     }
 
     internal IReadOnlyList<Entry> Results => results;
+    internal IReadOnlyList<string> Heads => heads;
 
     public void ToggleSearch()
     {
         if (IsOpen && !closing) { Close(); return; }
         // 每次打开都重新收集，新装的插件和刚加的命令不用重启就能搜到
-        index = [.. Collect()]; Find(""); knobs.Clear(); browse = false; if (!IsOpen) shown = 0;
+        recent = [.. options.Recent]; Gather(); Find(""); knobs.Clear(); browse = false; if (!IsOpen) shown = 0;
         openedAt = ImGui.GetTime(); focus = true; closing = false; place = !IsOpen; IsOpen = true; BringToFront();
     }
 
@@ -89,23 +96,55 @@ internal sealed class SearchBox : Window
 
     internal void Find(string text)
     {
-        query = text; selected = 0; notice = ""; bar = -1; scroll = 0;
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        // 没输入时先列出常用的页面，输入后每个词都要命中。名称里就有这个词的排在前面，只在说明里出现的靠后；
-        // 整组都只在说明里出现的，也排在有名称命中的组后面，这样直接按回车打开的就是最像的那一条。
-        int Rank(Entry entry) => words.All(word => Has(entry.Title, word)) ? 0 : 1;
-        results = [.. index.Where(entry => words.Length == 0 ? entry.Group <= 1 : words.All(word => Has(entry.Title, word) || Has(entry.Where, word) || Has(entry.Keywords, word)))
-            .OrderBy(Rank).ThenBy(entry => entry.Group).Take(40).GroupBy(entry => entry.Group).OrderBy(group => group.Min(Rank)).ThenBy(group => group.Key).SelectMany(group => group)];
-        static bool Has(string text, string word) => text.Contains(word, StringComparison.OrdinalIgnoreCase);
+        query = text; selected = 0; notice = ""; bar = -1; scroll = 0; results = []; heads = [];
+        void Add(string head, IEnumerable<Entry> entries) { foreach (var entry in entries) { results.Add(entry); heads.Add(head); } }
+        text = text.Trim();
+        if (text.Length == 0)
+        {
+            // 没输入时列出最近用过的和常用的页面
+            var used = recent.Select(key => index.Find(item => item.Entry.Key == key).Entry).Where(entry => entry is not null).Take(5).ToList();
+            Add("最近用过", used);
+            foreach (var group in index.Select(item => item.Entry).Where(entry => entry.Group <= 1 && !used.Contains(entry)).GroupBy(entry => entry.Group).OrderBy(group => group.Key)) Add(Groups[group.Key], group);
+            return;
+        }
+        if (Typed(text) is { } typed) Add(Groups[5], [typed]);
+        var found = index.Select(item => (item.Entry, Score: Score(item.Entry, item.Matcher.Score(text)))).Where(item => item.Score > 0).OrderByDescending(item => item.Score).ToList();
+        // 最像的那一组放最前，这样直接按回车打开的就是最像的那一条
+        foreach (var group in found.Where(item => item.Score >= Matcher.Strong).Take(40).GroupBy(item => item.Entry.Group).OrderByDescending(group => MathF.Ceiling(group.First().Score)).ThenBy(group => group.Key))
+            Add(Groups[group.Key], group.Select(item => item.Entry));
+        // 只在说明里碰巧提到的放在最后，不混进上面的结果
+        Add("其他相关", found.Where(item => item.Score < Matcher.Strong).Take(12).Select(item => item.Entry));
+    }
+
+    // 最近用过的往前排一点，但盖不过名称完全相同的
+    private float Score(Entry entry, float score)
+        => score is >= 48 and < 95 && recent.IndexOf(entry.Key) is >= 0 and < 10 and var place ? Math.Min(95, score + 10 - place) : score;
+
+    // 打出完整的命令和参数时，原样执行这一句
+    private static Entry? Typed(string text)
+    {
+        var gap = text.IndexOf(' '); var commands = Service<CommandManager>.Get();
+        return text[0] == '/' && gap > 0 && commands.Commands.ContainsKey(text[..gap]) ? new(5, text, "执行这条命令", "", () => commands.ProcessCommand(text)) : null;
+    }
+
+    // 只记在设置文件里，下次打开时才影响排序，免得切换开关后列表当场变样
+    private void Remember(Entry entry)
+    {
+        if (!index.Exists(item => item.Entry.Key == entry.Key)) return;
+        options.Recent.Remove(entry.Key); options.Recent.Insert(0, entry.Key);
+        if (options.Recent.Count > 12) options.Recent.RemoveRange(12, options.Recent.Count - 12);
+        save();
     }
 
     // 切换一个开关可能带动别的（比如 DACT 的精简模式会关掉悬浮窗），所以整份重新收集，停在原来那一行。
     private void Toggle(Entry entry)
     {
         var done = entry.Set!(!entry.Get!()); var row = selected;
-        index = [.. Collect()]; Find(query); selected = row; scroll = -1;
+        Gather(); Find(query); selected = results.FindIndex(item => item.Key == entry.Key) is >= 0 and var same ? same : row; scroll = -1;
         if (!done) notice = $"“{entry.Title}”没有切换成功，DACT 的解析器可能没在运行";
     }
+
+    private void Gather() => index = [.. Collect().Select(entry => (entry, new Matcher(entry.Title, entry.Keywords, $"{entry.Where} {entry.Notes}")))];
 
     private IEnumerable<Entry> Collect()
     {
@@ -148,6 +187,7 @@ internal sealed class SearchBox : Window
         yield return Page("已安装插件", "插件安装器", "管理 停用 删除 installed", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins), FontAwesomeIcon.Check);
         yield return Page("可更新插件", "插件安装器", "更新 update", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.UpdateablePlugins), FontAwesomeIcon.Download);
         yield return Page("更新日志", "插件安装器", "changelog", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.Changelogs), FontAwesomeIcon.FileAlt);
+        yield return Page("卫月设置", "打开设置窗口", "选项 settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettings(); });
         foreach (var tab in ui.settingsWindow.tabs) yield return Page(SettingsView.ShortName(tab), "卫月设置", tab.Title + " settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(tab.Kind); }); // 留着上次的搜索词会一直停在搜索结果上
         yield return Page("日志窗口", "查看卫月和插件的日志", "log console 报错", () => ui.OpenLogWindow(), FontAwesomeIcon.FileAlt);
         yield return Page("样式编辑器", "编辑期间会暂时换回原来的样式", "颜色 style", ui.OpenStyleEditor, FontAwesomeIcon.Palette);
@@ -161,11 +201,11 @@ internal sealed class SearchBox : Window
     {
         foreach (var plugin in manager.InstalledPlugins.OrderBy(plugin => plugin.Name, StringComparer.CurrentCulture))
         {
-            var keywords = $"{plugin.InternalName} {plugin.Manifest.Punchline}"; var builder = plugin.IsLoaded ? plugin.DalamudInterface?.LocalUiBuilder : null;
-            if (builder?.HasMainUi == true) yield return new(2, plugin.Name, "打开插件", keywords, builder.OpenMain, Owner: plugin);
-            if (builder?.HasConfigUi == true) yield return new(2, plugin.Name + " 设置", "打开插件设置", keywords + " config", builder.OpenConfig, Owner: plugin);
+            var keywords = plugin.InternalName; var notes = plugin.Manifest.Punchline ?? ""; var builder = plugin.IsLoaded ? plugin.DalamudInterface?.LocalUiBuilder : null;
+            if (builder?.HasMainUi == true) yield return new(2, plugin.Name, "打开插件", keywords, builder.OpenMain, Owner: plugin, Notes: notes);
+            if (builder?.HasConfigUi == true) yield return new(2, plugin.Name + " 设置", "打开插件设置", keywords + " config", builder.OpenConfig, Owner: plugin, Notes: notes);
             // 没有窗口可开的，去安装器里看它的详情
-            if (builder is not { HasMainUi: true } and not { HasConfigUi: true }) yield return new(2, plugin.Name, plugin.IsLoaded ? "在安装器中查看" : "未启用，在安装器中查看", keywords, () => Show(ui, plugin), Owner: plugin);
+            if (builder is not { HasMainUi: true } and not { HasConfigUi: true }) yield return new(2, plugin.Name, plugin.IsLoaded ? "在安装器中查看" : "未启用，在安装器中查看", keywords, () => Show(ui, plugin), Owner: plugin, Notes: notes);
         }
     }
 
@@ -191,13 +231,13 @@ internal sealed class SearchBox : Window
             void Open() { ui.settingsWindow.SetSearchText(name); ui.OpenSettings(); }
             var where = $"卫月设置 · {SettingsView.ShortName(tab)}";
             // 停靠保存后还要改 ImGui 的开关；带校验、警告或自定义画面的也需要看到说明。这些都跳到设置窗口里改。
-            if (entry is not SettingsEntry<bool> { CustomDraw: null, CheckValidity: null, CheckWarning: null, enabled: null } simple || entry.Name.Key == "DalamudSettingToggleDocking") { yield return new(4, name, where, (entry as SettingsEntry<bool>)?.Description.ToString() ?? "", Open); continue; }
+            if (entry is not SettingsEntry<bool> { CustomDraw: null, CheckValidity: null, CheckWarning: null, enabled: null } simple || entry.Name.Key == "DalamudSettingToggleDocking") { yield return new(4, name, where, "", Open, Notes: (entry as SettingsEntry<bool>)?.Description.ToString() ?? ""); continue; }
             var config = Service<DalamudConfiguration>.Get();
-            yield return new(4, name, where, simple.Description.ToString(), Open, () => simple.load(config), value =>
+            yield return new(4, name, where, "", Open, () => simple.load(config), value =>
             {
                 // 经过设置窗口里的同一项来改。窗口开着时它会跟着变，之后点保存也不会把旧值写回去。
                 simple.Value = value; simple.save(value, config); config.QueueSave(); return true;
-            });
+            }, Notes: simple.Description.ToString());
         }
     }
 
@@ -220,7 +260,7 @@ internal sealed class SearchBox : Window
         var y = 4 * s;
         for (var i = 0; i < results.Count; i++)
         {
-            if (i == 0 || results[i].Group != results[i - 1].Group) y += HeadHeight * s;
+            if (i == 0 || heads[i] != heads[i - 1]) y += HeadHeight * s;
             tops[i] = y; y += RowHeight * s;
         }
         total = results.Count == 0 ? 72 * s : y + Edge * s;
@@ -273,6 +313,7 @@ internal sealed class SearchBox : Window
         // 点了游戏或别的窗口就关掉。刚打开的一瞬间还没拿到焦点，不能算。
         if (chosen is null) { if (ImGui.GetTime() - openedAt > .2 && !ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) Close(); return; }
         // 回车会让输入框失去焦点，切换开关后要还给它，才能接着搜
+        Remember(chosen);
         if (chosen.Set is not null) { Toggle(chosen); focus = true; return; }
         Close(); chosen.Open();
     }
@@ -325,7 +366,7 @@ internal sealed class SearchBox : Window
         for (var i = 0; i < results.Count; i++)
         {
             var entry = results[i];
-            if (i == 0 || entry.Group != results[i - 1].Group) Heading(draw, origin + new Vector2(0, tops[i] - HeadHeight * s), s, Groups[entry.Group]);
+            if (i == 0 || heads[i] != heads[i - 1]) Heading(draw, origin + new Vector2(0, tops[i] - HeadHeight * s), s, heads[i]);
             ImGui.SetCursorPos(new Vector2(Edge * s, tops[i]));
             if (ImGui.InvisibleButton("##row" + i, new Vector2(width, row)) && !closing) { chosen = entry; selected = i; }
             if (moved && ImGui.IsItemHovered()) selected = i;
@@ -346,7 +387,7 @@ internal sealed class SearchBox : Window
         {
             var now = scroll >= 0 ? scroll : ImGui.GetScrollY();
             // 往上翻到一组的第一行时，连组名一起露出来
-            var first = selected == 0 || results[selected].Group != results[selected - 1].Group;
+            var first = selected == 0 || heads[selected] != heads[selected - 1];
             var above = selected == 0 ? 0 : tops[selected] - (first ? HeadHeight * s : 0); var below = tops[selected] + row + Edge * s;
             scroll = Math.Clamp(above < now ? above : below > now + room ? below - room : now, 0, Math.Max(0, total - room));
         }
@@ -367,7 +408,7 @@ internal sealed class SearchBox : Window
         var right = max.X - 14 * s; var text = MathF.Round(middle - line * .5f);
         if (entry.Get is { } get)
         {
-            var key = entry.Group + entry.Title; var on = get() ? 1f : 0;
+            var key = entry.Key; var on = get() ? 1f : 0;
             var knob = knobs[key] = Motion.Calm || !knobs.TryGetValue(key, out var was) ? on : Math.Clamp(was + ImGui.GetIO().DeltaTime / (on > .5f ? .1f : -.1f), 0, 1);
             GameArt.Switch(draw, new(right - 15 * s, middle), Motion.Ease(knob), !closing && ImGui.IsItemHovered()); right -= 44 * s;
         }

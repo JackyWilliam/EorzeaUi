@@ -47,7 +47,7 @@ internal sealed class GuideWindow : Window
             if (options.Search) { Keys(); ImGui.SameLine(0, 10 * s); ImGui.AlignTextToFramePadding(); ImGui.TextColored(ImGuiColors.DalamudGrey, "随时都能按，再按一次关闭"); }
             Soft("也可以点插件安装器、卫月设置左上角的“快捷搜索”");
         });
-        Step(FontAwesomeIcon.Pen, "输入", () => { Soft("写名字或用途都行，例如：更新、字体、插件的名字"); Soft("没想好就按 ↓，会列出常用的页面"); });
+        Step(FontAwesomeIcon.Pen, "输入", () => { Soft("名字、用途、拼音都行，例如：更新、gengxin、gx"); Soft("没想好就按 ↓，会列出最近用过的和常用的页面"); });
         Step(FontAwesomeIcon.Check, "选择", () => Soft("↑↓ 选择，Enter 打开；带开关的那几行会直接切换"));
 
         ImGui.Separator(); ImGuiHelpers.ScaledDummy(2);

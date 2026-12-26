@@ -87,7 +87,7 @@ internal static unsafe class CoreWork
     }
 
     // 每个窗口的绘制命令必须首尾相接、正好用完全部索引。皮肤会往前面插东西，接不上时表格里的内容会全部画花。
-    private static int lists, broken;
+    private static int lists, broken, kept;
     private static void Joined()
     {
         var data = ImGui.GetDrawData();
@@ -206,8 +206,8 @@ internal static unsafe class CoreWork
         var quick = new QuickSearch(options, hotkey, art, () => box.ToggleSearch(), () => guide.IsOpen = true, () => { }); core = new CoreWindows(art, quick, e => error ??= e);
         // 皮肤关着时只用搜索，设置名称也不能是代号
         Service<CallGate>.Provide((CallGate)typeof(CallGate).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)[0].Invoke([])); // 接口走卫月真正的通道
-        var lone = new SearchBox(new(), new(Gates), art, () => { }, () => { }, Large);
-        box = new(options, new(Gates), art, () => panel.IsOpen = true, () => { if (!core.ShowSearchPage()) panel.IsOpen = true; }, Large); panel = new(options, quick, () => { }); var saved = 0; guide = new(options, art, () => box.ToggleSearch(), () => core.ShowSearchPage(), () => saved++);
+        var lone = new SearchBox(new(), new(Gates), art, () => { }, () => { }, Large, () => { });
+        box = new(options, new(Gates), art, () => panel.IsOpen = true, () => { if (!core.ShowSearchPage()) panel.IsOpen = true; }, Large, () => kept++); panel = new(options, quick, () => { }); var saved = 0; guide = new(options, art, () => box.ToggleSearch(), () => core.ShowSearchPage(), () => saved++);
         // 卫月的翻译按调用方查找：没登记时从这里查只能得到代号，换上新窗口后应当查得到。
         Console.WriteLine("登记前: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         lone.ToggleSearch(); lone.Find("外观"); Console.WriteLine($"没换窗口时搜“外观”: {lone.Results.Count} 条，代号 {lone.Results.Count(x => x.Title.StartsWith('#') || x.Where.Contains('#'))} 条");
@@ -677,7 +677,7 @@ internal static unsafe class CoreWork
         var config = Service<DalamudConfiguration>.Get(); var before = config.DutyFinderTaskbarFlash;
         box.ToggleSearch(); Idle(8); Type("任务栏"); Shot("搜索-开关");
         Press(ImGuiKey.Enter); Idle(3); Console.WriteLine($"回车切换开关: {before}->{config.DutyFinderTaskbarFlash}，搜索框打开={box.IsOpen}"); config.DutyFinderTaskbarFlash = before;
-        Type("zz"); Console.WriteLine("切换后还能继续输入: " + (box.Results.Count == 0)); Shot("搜索-无结果");
+        Type("qzqz"); Console.WriteLine("切换后还能继续输入: " + (box.Results.Count == 0)); Shot("搜索-无结果");
         Press(ImGuiKey.Escape); box.ToggleSearch(); Idle(8); Type("翻译"); Console.WriteLine("翻译: " + List() + string.Join("、", box.Results.Select(x => x.Where))); Press(ImGuiKey.Escape);
         box.ToggleSearch(); Idle(8); Type("窗口"); Shot("搜索-窗口"); Console.WriteLine("窗口: " + List());
         Press(ImGuiKey.Escape); Console.WriteLine("Esc 后打开: " + box.IsOpen);
@@ -692,6 +692,27 @@ internal static unsafe class CoreWork
         io.FontGlobalScale = 1.5f; box.ToggleSearch(); Idle(12); Type("窗口"); Idle(8); Shot("搜索-字号150%"); Press(ImGuiKey.Escape); io.FontGlobalScale = 1;
         io.DisplaySize = new(1180, 480); box.ToggleSearch(); Idle(12); Press(ImGuiKey.DownArrow); Idle(8); Shot("搜索-矮屏幕"); pane = ImGuiP.FindWindowByName("###EorzeaUiSearch"); Console.WriteLine($"矮屏幕 480: 窗口底边在 {pane.Pos.Y + pane.Size.Y}"); Press(ImGuiKey.Escape); io.DisplaySize = new(1180, 800); Idle(4);
         box.ToggleSearch(); Idle(8); ImGui.SetWindowFocus((string)null!); Idle(8); Console.WriteLine("失去焦点后打开: " + box.IsOpen);
+
+        // 搜索的匹配和排序：左边是输入，右边是应当排第一的名称，空的表示不应当有结果
+        box.ToggleSearch(); Idle(4); options.Recent.Clear(); box.ToggleSearch(); Idle(12); box.ToggleSearch(); var wrong = 0; var cases = new (string Text, string First)[]
+        {
+            ("更新日志", "更新日志"), ("gengxinrizhi", "更新日志"), ("gxrz", "更新日志"), ("geng xin ri zhi", "更新日志"), ("gengxrz", "更新日志"), ("GXRZ", "更新日志"), ("beibaosousuo", "背包搜索"), ("bbss", "背包搜索"), ("bei bao", "背包搜索"),
+            ("设置", "卫月设置"), ("插件仓库", "插件仓库"), ("cjck", "插件仓库"), ("chongzhi", "清空当前战斗"), ("qingkong", "清空当前战斗"), ("报错", "日志窗口"), ("baocuo", "日志窗口"), ("console", "日志窗口"), ("字号", "字体和界面大小"), ("外观 设置", "外观"), ("anzhuang", "已安装插件"), ("xiazai", "所有插件"), ("hong", "宏编辑器"), ("hbjq sz", "宏编辑器 设置"),
+            ("/sample0", "/sample0"), ("sample0", "/sample0"), ("/sample0 open now", "/sample0 open now"), ("/nothing here", ""), ("qzqz", ""), (" 更新日志 ", "更新日志"),
+        };
+        foreach (var (text, first) in cases) { box.Find(text); var got = box.Results.Count == 0 ? "" : box.Results[0].Title; if (got == first) continue; wrong++; Console.WriteLine($"搜索不对“{text}”: 第一条是“{got}”，应为“{first}”；" + string.Join("、", box.Results.Take(6).Select((x, i) => $"{x.Title}<{box.Heads[i]}>"))); }
+        Console.WriteLine($"搜索用例: {cases.Length} 个，不对 {wrong} 个");
+        foreach (var text in new[] { "g", "s", "sh", "wrath", "翻译", "插件", "战斗", "dact", "窗口", "auto" }) { box.Find(text); Console.WriteLine($"搜索样子“{text}” {box.Results.Count} 条: " + string.Join(" ", box.Results.Select((x, i) => (i == 0 || box.Heads[i] != box.Heads[i - 1] ? $"【{box.Heads[i]}】" : "、") + x.Title).Take(16))); }
+        // 每打一个字都要重算一遍，条目很多时也不能让游戏掉帧
+        var watch = System.Diagnostics.Stopwatch.StartNew(); var many = Enumerable.Range(0, 2000).Select(i => new Matcher(Samples[i % Samples.Length].Name + " 设置 AutoDuty " + i, "InternalName" + i + " 安装 下载", "卫月设置 · 插件 · 说明里写了一长段文字，用来看看包含判断要多久")).ToArray(); var made = watch.Elapsed.TotalMilliseconds;
+        var slowest = 0d; foreach (var text in new[] { "g", "gengxin", "wrathcombo", "shezhishezhishezhi", "插件 设置", "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn" }) { watch.Restart(); foreach (var one in many) one.Score(text); slowest = Math.Max(slowest, watch.Elapsed.TotalMilliseconds); }
+        Console.WriteLine($"搜索速度: 准备 2000 条 {made:0.0} 毫秒，最慢一次匹配 {slowest:0.0} 毫秒");
+        // 带参数的命令原样执行；用过的排到前面，也出现在没输入时的列表里
+        ran = "没收到"; box.Find("/actcompat meter on"); Press(ImGuiKey.Enter); Idle(3); Console.WriteLine($"搜索执行命令: 收到“{ran}”，搜索框打开={box.IsOpen}");
+        box.ToggleSearch(); Idle(8); Type("性能"); Press(ImGuiKey.Enter); Idle(4); kept = 0; box.ToggleSearch(); Idle(8); Type("任务栏"); Press(ImGuiKey.Enter); Idle(3); var flash = config.DutyFinderTaskbarFlash; Press(ImGuiKey.Enter); Idle(3); Press(ImGuiKey.Escape); Idle(3);
+        Console.WriteLine($"搜索记住用过的: {string.Join("、", options.Recent.Select(x => x.Replace("\n", ":")))}，保存 {kept} 次，开关来回切换后={config.DutyFinderTaskbarFlash == before}（中间={flash != before}）");
+        box.ToggleSearch(); Idle(12); Press(ImGuiKey.DownArrow); Idle(12); Shot("搜索-最近用过"); Console.WriteLine("搜索没输入时: " + string.Join("、", box.Results.Take(4).Select((x, i) => $"{x.Title}<{box.Heads[i]}>")) + "，重复 " + (box.Results.Count - box.Results.Select(x => x.Key).Distinct().Count()) + " 条");
+        Type("gengx"); Idle(8); Shot("搜索-拼音"); Press(ImGuiKey.Escape); box.ToggleSearch(); Idle(8); Type("更新"); Idle(8); Shot("搜索-更新"); Press(ImGuiKey.Escape); box.ToggleSearch(); Idle(8); Type("/sample0 open now"); Idle(8); Shot("搜索-带参数"); Press(ImGuiKey.Escape); options.Recent.Clear(); Idle(8);
 
         foreach (var word in new[] { "更新", "字体", "示例" }) { box.Find(word); Console.WriteLine($"说明里的例子“{word}”: {List()}"); }
 

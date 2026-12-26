@@ -71,7 +71,7 @@ public sealed class Plugin : IDalamudPlugin
         void ChangeKey() { if (!windows!.ShowSearchPage()) OpenPanel(); }
         // 搜索输入框的大字。把普通字号放大会发虚，所以单独准备一份；没准备好时 Push 会自动用普通字体。
         large = plugin.UiBuilder.FontAtlas.NewDelegateFontHandle(build => build.OnPreBuild(kit => kit.AddDalamudDefaultFont(SearchBox.InputSize)));
-        search = new(options, new(plugin), art, OpenPanel, ChangeKey, large.Push); panel = new(options, quick, Save);
+        search = new(options, new(plugin), art, OpenPanel, ChangeKey, large.Push, Save); panel = new(options, quick, Save);
         guide = new(options, art, OpenSearch, ChangeKey, Save);
         own.AddWindow(search); own.AddWindow(panel); own.AddWindow(guide);
         windows = new(art, quick, exception =>
