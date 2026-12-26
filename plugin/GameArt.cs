@@ -31,6 +31,36 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     // 施法条和标题画面没有浅色版，只在默认目录里；默认目录就是深色主题。
     public static string PathFor(string name, bool high) => (name is "Parameter_Gauge" or "Title" || name.StartsWith(Night) ? "ui/uld/" : "ui/uld/img01/") + name.Replace(Night, "") + (high ? "_hr1" : "") + ".tex";
 
+    // 各种底的平均颜色，量自贴图中间那一块；W 是平均不透明度。判断字和底分不分得清时用，没列出来的当作说不准。
+    private static readonly (string Name, Vector4 At, Vector4 Color)[] Tones =
+    [
+        ("ButtonA", new(0, 0, 100, 28), Rgb(98, 75, 56)), ("BgParts", new(33, 65, 32, 32), Rgb(101, 78, 58)), ("BgParts", new(0, 65, 32, 32), Rgb(230, 190, 152)),
+        ("DropDownA", new(0, 0, 44, 23), Rgb(102, 78, 59)), ("TabButtonA", new(0, 0, 88, 26), Rgb(100, 78, 58)), ("TabButtonA", new(0, 26, 88, 26), Rgb(61, 43, 23)),
+        ("TextInputA", new(24, 0, 24, 24), Rgb(204, 170, 136)), ("TextInputA", new(0, 0, 24, 24), Rgb(255, 199, 72, .15f)),
+        ("ListItemA", new(0, 0, 64, 22), Rgb(255, 190, 57, .5f)), ("ListItemA", new(0, 22, 64, 22), Rgb(165, 81, 0, .19f)), ("ListItemB", new(0, 24, 48, 28), Rgb(100, 77, 58)),
+        ("ListB", new(0, 0, 32, 32), Rgb(221, 186, 155)),
+    ];
+    private static Vector4 Rgb(float r, float g, float b, float a = 1) => new(r / 255, g / 255, b / 255, a);
+
+    public static bool IsPaper(string name) => name.StartsWith("Window") && name.Contains("_Bg");
+    // 一张纸面由角、边、中间几张贴图拼成，去掉后缀就是同一张
+    public static string SheetOf(string name) => name[..name.LastIndexOf('_')];
+
+    public Vector4? Tone(string name, Vector2 uvMin, Vector2 uvMax)
+    {
+        if (IsPaper(name)) return name.StartsWith("WindowH") ? Rgb(214, 178, 148) : Rgb(247, 219, 183);
+        Vector2 size = Atlas[name], min = uvMin * size, max = uvMax * size;
+        foreach (var (which, at, color) in Tones) if (which == name && min.X >= at.X - .5f && min.Y >= at.Y - .5f && max.X <= at.X + at.Z + .5f && max.Y <= at.Y + at.W + .5f) return color;
+        return null;
+    }
+
+    public Dictionary<ulong, string> Textures()
+    {
+        var found = new Dictionary<ulong, string>(Files.Length);
+        foreach (var name in Files) if (resolve(name) is { } texture) found[texture.Handle] = name;
+        return found;
+    }
+
     public bool Ready => Files.All(name => resolve(name) is not null);
 
     // 游戏控件的标准文字是 12 号字，正好对应 ImGui 的 16 像素。字号变大时控件按同一比例放大。

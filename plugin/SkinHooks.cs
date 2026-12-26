@@ -39,6 +39,7 @@ internal sealed unsafe class SkinHooks
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte NumberFn(byte* label, int type, void* data, void* step, void* fast, byte* format, int flags);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate byte InputFn(byte* label, byte* hint, byte* text, int size, Vector2* box, int flags, void* callback, void* user);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void RenderFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void WriteFn(ImFont* font, ImDrawList* list, float size, Vector2* at, uint color, Vector4* clip, byte* begin, byte* end, float wrap, byte fine);
 
     // 有些控件由调用方在按钮之后自己画内容（卫月的图标按钮、圆形开关），画底图时还不知道后面是什么。
     // 先记下位置，整帧画完、提交之前再看后面写了什么。
@@ -80,7 +81,7 @@ internal sealed unsafe class SkinHooks
 
     public SkinHooks(nint cimgui, IHooker hooker, GameArt art, Action<Exception> fail)
     {
-        this.art = art; this.fail = fail;
+        this.art = art; this.fail = fail; readable = new(art);
         // 找不到入口的控件保持原样，不影响其余控件。
         T? On<T>(string export, T detour, bool direct = false) where T : Delegate
         {
@@ -116,6 +117,7 @@ internal sealed unsafe class SkinHooks
         number = On<NumberFn>("igInputScalar", OnNumber);
         input = On<InputFn>("igInputTextEx", OnInput);
         render = On<RenderFn>("igRender", OnRender);
+        write = On<WriteFn>("ImFont_RenderText", OnWrite);
         end = On<EndFn>("igEnd", OnEnd);
         pushColor = On<PushColorFn>("igPushStyleColor_Vec4", OnPushColor, true);
     }
@@ -264,10 +266,34 @@ internal sealed unsafe class SkinHooks
     {
         if (Enabled && pendingFrame == ImGui.GetFrameCount()) Safe(() => { foreach (var item in pending) Finish(item); });
         pending.Clear();
+        if (Enabled && !unreadable)
+        {
+            // 这一步要读其他插件画的东西，遇到不合常规的画法可能出错。那就只停掉换深浅，不连累整套皮肤。
+            try { readable.Apply(Skins()); }
+            catch (Exception exception) { unreadable = true; Warn?.Invoke(exception); }
+        }
+        readable.Clear();
         // 插件画菜单画到一半出错时，结束那一步可能没走到
         while (night.Count > 0) Dawn();
         render!();
         Guard();
+    }
+
+    private readonly Readable readable; private readonly WriteFn? write; private bool unreadable;
+    public Action<Exception>? Warn { get; set; }
+
+    // 所有文字最后都走到这里，只记下写了哪一段顶点
+    private void OnWrite(ImFont* font, ImDrawList* list, float size, Vector2* at, uint color, Vector4* clip, byte* begin, byte* end, float wrap, byte fine)
+    {
+        var start = list->VtxBuffer.Size; write!(font, list, size, at, color, clip, begin, end, wrap, fine);
+        if (Enabled && !unreadable) readable.Note(new(list), start);
+    }
+
+    private List<ImGuiWindowPtr> Skins()
+    {
+        ref var windows = ref ImGui.GetCurrentContext().Windows; var found = new List<ImGuiWindowPtr>();
+        for (var i = 0; i < windows.Size; i++) { var window = windows[i]; if (window.Active && !window.Hidden && skinned.Contains(window.ID) && window.Handle == window.RootWindow) found.Add(window); }
+        return found;
     }
 
     // 最后一道保险：卫月把每条命令的数量原样交给显卡，一旦算错，轻则卡死重则闪退。越界的命令宁可不画。

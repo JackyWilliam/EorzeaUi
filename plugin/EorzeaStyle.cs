@@ -63,8 +63,10 @@ internal static class EorzeaStyle
         s.WindowPadding = new(12, 8); s.ItemSpacing = new(8, 6); s.ItemInnerSpacing = new(4, 4); s.CellPadding = new(8, 5);
         s.ScrollbarSize = 14; s.GrabMinSize = 16;
         // 正文颜色用游戏浅色主题的文字色（UIColor 1）。插件版不再要求与 DACT 的面板同色。
-        s.Colors["Text"] = Rgb(0x4C342F);
+        s.Colors["Text"] = GameText;
     }
+
+    public static readonly Vector4 GameText = Rgb(0x4C342F);
 
     private static Dictionary<string, Vector4> Colors() => new()
     {

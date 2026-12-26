@@ -12,7 +12,7 @@ internal static unsafe class CimguiTargets
         if (!NativeLibrary.TryGetExport(module, export, out var address)) return 0;
         var code = (byte*)address;
         if (code[0] == 0xE9) return Inside(module, address + 5 + *(int*)(code + 1));
-        for (var i = 0; i < 80; i++)
+        for (var i = 0; i < 120; i++)
         {
             // 转发函数的 call 后面必定是 add rsp（48 83 C4）；同时要求目标落在本模块内，避免把数据字节误认成指令。
             // 返回 ImVec2 的函数（如 TabItemCalcSize）要先把结果搬出来，call 后面是 movsd xmm0,[rax]（F2 0F 10 00）。

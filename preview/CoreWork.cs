@@ -15,6 +15,7 @@ using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC.Internal;
@@ -83,7 +84,7 @@ internal static unsafe class CoreWork
     {
         io.AddMousePosEvent(mouse.X, mouse.Y);
         if (press != down) { io.AddMouseButtonEvent(0, press); down = press; }
-        texts.Clear(); ImGui.NewFrame(); system.Draw(); notices?.Draw(); ImGui.Render(); Joined();
+        texts.Clear(); places.Clear(); ImGui.NewFrame(); system.Draw(); notices?.Draw(); ImGui.Render(); Joined();
     }
 
     // 每个窗口的绘制命令必须首尾相接、正好用完全部索引。皮肤会往前面插东西，接不上时表格里的内容会全部画花。
@@ -115,6 +116,8 @@ internal static unsafe class CoreWork
     private delegate void WrapFn(Vector2 at, byte* begin, byte* end, float wrap);
     private delegate void ClipFn(nint list, Vector2* min, Vector2* max, byte* begin, byte* end, Vector2* size, Vector2* align, Vector4* clip);
     private static readonly List<(string Text, Vector2 At)> texts = [];
+    // 量深浅要的是字本身的位置；上面那份对列表行记的是整行的中心，那是给点击用的
+    private static readonly List<(string Text, Vector2 At)> places = [];
     private static void Watch(nint cimgui)
     {
         string Read(byte* begin, byte* end)
@@ -122,13 +125,13 @@ internal static unsafe class CoreWork
             var length = 0; while (end != null ? begin + length < end : begin[length] != 0) length++;
             return System.Text.Encoding.UTF8.GetString(begin, length).Split("##")[0];
         }
-        void Note(string text, Vector2 at) { if (text.Length > 0) texts.Add((text, at + ImGui.CalcTextSize(text) / 2)); }
+        void Note(string text, Vector2 at) { if (text.Length == 0) return; at += ImGui.CalcTextSize(text) / 2; texts.Add((text, at)); places.Add((text, at)); }
         var hooks = new Work.Direct(); AddFn? add = null; ShortFn? brief = null; TextFn? plain = null; WrapFn? wrapped = null; ClipFn? clipped = null;
         add = hooks.Hook<AddFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_FontPtr"), (list, font, size, at, color, begin, end, wrap, clip) => { Note(Read(begin, end), at); add!(list, font, size, at, color, begin, end, wrap, clip); });
         brief = hooks.Hook<ShortFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_Vec2"), (list, at, color, begin, end) => { Note(Read(begin, end), at); brief!(list, at, color, begin, end); });
         plain = hooks.Hook<TextFn>(CimguiTargets.Resolve(cimgui, "igRenderText"), (at, begin, end, hide) => { Note(Read(begin, end), at); plain!(at, begin, end, hide); });
         wrapped = hooks.Hook<WrapFn>(CimguiTargets.Resolve(cimgui, "igRenderTextWrapped"), (at, begin, end, wrap) => { Note(Read(begin, end), at); wrapped!(at, begin, end, wrap); });
-        clipped = hooks.Hook<ClipFn>(CimguiTargets.Resolve(cimgui, "igRenderTextClippedEx"), (list, min, max, begin, end, size, align, clip) => { texts.Add((Read(begin, end), (*min + *max) / 2)); clipped!(list, min, max, begin, end, size, align, clip); });
+        clipped = hooks.Hook<ClipFn>(CimguiTargets.Resolve(cimgui, "igRenderTextClippedEx"), (list, min, max, begin, end, size, align, clip) => { texts.Add((Read(begin, end), (*min + *max) / 2)); { var text = Read(begin, end); var wide = size != null ? *size : ImGui.CalcTextSize(text); places.Add((text, *min + Vector2.Max(Vector2.Zero, *max - *min - wide) * (align != null ? *align : Vector2.Zero) + wide / 2)); } clipped!(list, min, max, begin, end, size, align, clip); });
     }
     private static nint clip = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8("");
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -149,7 +152,11 @@ internal static unsafe class CoreWork
     private static void Idle(int frames = 4) { for (var i = 0; i < frames; i++) Frame(Away); }
     private static void Click(float x, float y) { Vector2 at = new(x, y); Frame(at); Frame(at); Frame(at, true); Frame(at); Idle(); }
     private static void Right(float x, float y) { Vector2 at = new(x, y); Frame(at); Frame(at); io.AddMouseButtonEvent(1, true); Frame(at); io.AddMouseButtonEvent(1, false); Frame(at); Frame(at); Frame(at); }
-    private static void Shot(string name) { raster.Save(ImGui.GetDrawData(), Path.Combine(output, name + ".png")); Console.WriteLine("已渲染 " + name); }
+    private static void Shot(string name) { raster.Save(ImGui.GetDrawData(), Path.Combine(output, name + ".png")); Placed(name); Console.WriteLine("已渲染 " + name); }
+
+    // 连同每段文字的位置一起存下来，contrast.py 照着图片逐段量文字和底色差多少，不靠肉眼找看不清的字
+    private static void Placed(string name)
+        => File.WriteAllLines(Path.Combine(output, name + ".txt"), places.Select(x => (x.Text.Split('\n')[0], x.At, Size: ImGui.CalcTextSize(x.Text))).Where(x => x.Item1.Length > 0 && x.Size.Y < 30).Select(x => $"{x.At.X:0} {x.At.Y:0} {x.Size.X:0} {x.Size.Y:0} {x.Item1}"));
 
     public static int Run(nint cimgui, string sqpack, string folder)
     {
@@ -202,7 +209,7 @@ internal static unsafe class CoreWork
         var hooks = new SkinHooks(cimgui, new Work.Direct(), art, e => error = e)
         {
             Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
-            Enabled = true,
+            Enabled = true, Warn = e => Console.WriteLine("换深浅出错: " + e),
         };
 
         var ui = Service<DalamudInterface>.Get(); var installer = ui.pluginWindow; var settings = ui.settingsWindow;
@@ -224,7 +231,7 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Updating(installer, core, art, quick); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -397,7 +404,8 @@ internal static unsafe class CoreWork
                 ImGui.SameLine();
                 using (ImRaii.Group()) { ImGui.SetCursorPosY(ImGui.GetCursorPos().Y + .5f * (30 - ImGui.GetFontSize())); if (ImGui.Selectable(Names[i], Page == i)) Page = i; }
             }
-            ImGui.SameLine(); using var main = ImRaii.Child("##main", -Vector2.One); ImGui.Text("右边的内容");
+            ImGui.SameLine(); using var main = ImRaii.Child("##main", -Vector2.One); if (!main) return;
+            foreach (var (name, note) in new[] { ("美杜莎讨伐战", "副本画图 · 已支持 3 个机制"), ("迦楼罗歼灭战", "Garuda (Extreme) by Someone") }) Card(name, note, s);
         }
     }
     // 紧挨着的几行，前一行的末字和后一行的首字在同一张字体贴图上时，ImGui 会把空命令并回前一条，插高亮条时最容易算错命令
@@ -416,6 +424,47 @@ internal static unsafe class CoreWork
         installer.IsOpen = false; var other = new PlainList { IsOpen = true, Position = new(40, 40), Size = new(400, 460), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); var before = broken;
         for (var i = 0; i < PlainList.Names.Length; i++) { other.Page = i; var at = TextAt(PlainList.Names[(i + 3) % PlainList.Names.Length]); for (var n = 0; n < 6; n++) Frame(at); }
         Console.WriteLine($"紧挨着的列表逐行指过去，命令算错 {broken - before} 次（应为 0）"); if (broken == before) Shot("紧挨着的列表");
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8);
+    }
+
+    private static void Card(string name, string note, float s)
+    {
+        var size = ImGui.GetFontSize(); var padding = ImGui.GetStyle().FramePadding; var inner = ImGui.GetStyle().ItemInnerSpacing.Y; var width = ImGui.GetContentRegionAvail().X; var high = size * 2 + inner + padding.Y * 2;
+        using (ImRaii.PushColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.Header)).Push(ImGuiCol.ButtonHovered, ImGui.GetColorU32(ImGuiCol.HeaderHovered)).Push(ImGuiCol.ButtonActive, ImGui.GetColorU32(ImGuiCol.HeaderActive))) ImGui.Button("##" + name, new Vector2(width, high));
+        var min = ImGui.GetItemRectMin(); var draw = ImGui.GetWindowDrawList(); uint ink = ImGui.GetColorU32(ImGuiCol.Text), dim = ImGui.GetColorU32(ImGuiCol.TextDisabled); var at = min + new Vector2(padding.X + size / 2, high / 2); var r = size * .28f;
+        draw.AddTriangleFilled(at + new Vector2(-r / 2, -r), at + new Vector2(r, 0), at + new Vector2(-r / 2, r), ink);
+        var text = min + new Vector2(padding.X + size + 8 * s, padding.Y); draw.PushClipRect(min, min + new Vector2(width, high), true);
+        draw.AddText(ImGui.GetFont(), size, text, ink, name, 400); draw.AddText(ImGui.GetFont(), size, text + new Vector2(0, size + inner), dim, note, 400); draw.PopClipRect();
+    }
+
+    // 各种“字和底色凑不到一起”的写法。左边是应当改的，右边是不该动的
+    private sealed class InkLike(ImTextureID picture) : Window("文字深浅")
+    {
+        public static readonly string[] Fix = ["白字写在纸面", "黄字写在纸面", "浅灰写在纸面", "深色子窗口正文", "深色子窗口灰字", "深色块上的正文", "深色表格行", "半透明黑底正文"], Keep = ["纸面正文", "纸面灰字", "纸面红字", "带阴影的黄字", "描边的白字", "图片上的白字", "深色块上的白字", "金色选中行"];
+        public override void Draw()
+        {
+            var draw = ImGui.GetWindowDrawList(); var s = ImGuiHelpers.GlobalScale; float x = ImGui.GetWindowPos().X, line = ImGui.GetTextLineHeightWithSpacing(); var paint = ImGui.GetColorU32(new Vector4(.1f, .12f, .16f, 1)); var ink = ImGui.GetColorU32(ImGuiCol.Text);
+            ImGui.TextColored(Vector4.One, Fix[0]); ImGui.TextColored(new Vector4(1, 1, 0, 1), Fix[1]); ImGui.TextColored(new Vector4(.8f, .8f, .8f, 1), Fix[2]);
+            using (ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(.08f, .08f, .1f, 1))) using (var child = ImRaii.Child("##dark", new Vector2(260, 56) * s)) if (child) { ImGui.Text(Fix[3]); ImGui.TextDisabled(Fix[4]); }
+            var at = ImGui.GetCursorScreenPos(); draw.AddRectFilled(at, at + new Vector2(260, 24) * s, paint, 6 * s); draw.AddText(at + new Vector2(8, 4) * s, ink, Fix[5]); ImGui.Dummy(new Vector2(260, 24) * s);
+            if (ImGui.BeginTable("##t", 1, ImGuiTableFlags.None, new Vector2(260, 0) * s)) { ImGui.TableNextRow(); ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, paint); ImGui.TableNextColumn(); ImGui.Text(Fix[6]); ImGui.EndTable(); }
+            at = ImGui.GetCursorScreenPos(); draw.AddRectFilled(at, at + new Vector2(260, 24) * s, ImGui.GetColorU32(new Vector4(0, 0, 0, .75f))); draw.AddText(at + new Vector2(8, 4) * s, ink, Fix[7]); ImGui.Dummy(new Vector2(260, 24) * s);
+            ImGui.SetCursorPos(new Vector2(300, 40) * s); using var right = ImRaii.Group();
+            ImGui.Text(Keep[0]); ImGui.TextDisabled(Keep[1]); ImGui.TextColored(ImGuiColors.DalamudRed, Keep[2]);
+            at = ImGui.GetCursorScreenPos(); draw.AddText(at + new Vector2(1, 1), 0xFF000000, Keep[3]); draw.AddText(at, 0xFF00FFFF, Keep[3]); ImGui.Dummy(new Vector2(200, 20) * s);
+            at = ImGui.GetCursorScreenPos(); foreach (var o in new Vector2[] { new(-1, 0), new(1, 0), new(0, -1), new(0, 1) }) draw.AddText(at + o, 0xFF000000, Keep[4]); draw.AddText(at, 0xFFFFFFFF, Keep[4]); ImGui.Dummy(new Vector2(200, 20) * s);
+            at = ImGui.GetCursorScreenPos(); draw.AddImage(picture, at, at + new Vector2(200, 28) * s); draw.AddText(at + new Vector2(8, 6) * s, 0xFFFFFFFF, Keep[5]); ImGui.Dummy(new Vector2(200, 28) * s);
+            at = ImGui.GetCursorScreenPos(); draw.AddRectFilled(at, at + new Vector2(200, 24) * s, paint); draw.AddText(at + new Vector2(8, 4) * s, 0xFFFFFFFF, Keep[6]); ImGui.Dummy(new Vector2(200, 24) * s);
+            ImGui.Selectable(Keep[7], true, ImGuiSelectableFlags.None, new Vector2(200, 0) * s);
+            // 色块本身就是信息，浅色也不能改
+            at = ImGui.GetCursorScreenPos(); draw.AddRectFilled(at, at + new Vector2(14, 14) * s, 0xFF80FFFF); draw.AddCircleFilled(at + new Vector2(30, 7) * s, 6 * s, 0xFFFFFFFF); Swatch = at + new Vector2(3, 3); ImGui.Dummy(new Vector2(40, 16) * s);
+        }
+        public Vector2 Swatch;
+    }
+    private static void Inks(PluginInstallerWindow installer)
+    {
+        installer.IsOpen = false; var other = new InkLike(installer.imageCache.DefaultIcon.Handle) { IsOpen = true, Position = new(40, 40), Size = new(560, 420), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8);
+        Shot("文字深浅");
         system.RemoveWindow(other); installer.IsOpen = true; Idle(8);
     }
 
@@ -490,7 +539,7 @@ internal static unsafe class CoreWork
             ("/vnav", "/vnav 或 /vnavmesh：打开或关闭插件窗口。\r\n/vnav moveto <X> <Y> <Z>：寻路移动到指定世界坐标。\r\n坐标按 X、Y、Z 顺序填写。\r\n/vnav stop：停止当前移动。", "/vnav moveto <X> <Y> <Z>|/vnav stop"),
             ("/qst", "/qst do <questId> - highlights the specified quest\n/qst do - clears the highlighted quest", "/qst do <questId>|/qst do"),
             ("/li", "-- Main Travel --\n/li → go to your home world\n/li <world>, tp <location> → go to specified aetheryte destination", "/li <world>, tp <location>"),
-            ("/eorzeaui", "开关 FF14 界面。/eorzeaui search 打开快捷搜索，/eorzeaui config 打开设置", "/eorzeaui search|/eorzeaui config"),
+            ("/ffui", "开关 FF14 界面。/ffui search 打开快捷搜索，/ffui config 打开设置", "/ffui search|/ffui config"),
             ("/foo", "Opens the window. /foo reset clears everything", ""), ("/foo", "/foo opens the main window and shows everything", ""), ("/pdr", "/pdr", ""), ("/a", null, ""),
         })
         {
