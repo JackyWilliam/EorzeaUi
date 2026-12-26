@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+# 检查时渲染出来的图和日志，里面有游戏贴图
+/out/
+# 由卫月的 Dalamud.dll 生成，按 README 在本机重新生成
+/publicize/ref/
+# 换版本前留的本机备份
+/backup-*/
+# 看贴图用的临时工具和从游戏里取出的贴图，不进库
+/textures/
+/uldprobe/*
+!/uldprobe/Program.cs
+!/uldprobe/uldprobe.csproj

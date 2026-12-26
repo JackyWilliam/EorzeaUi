@@ -1,0 +1,64 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
+
+namespace EorzeaUi.Windows;
+
+// 各窗口左侧边栏共用的一行。普通列表项的悬停底色和边栏底色太接近，行与行之间还有一段指着没反应的空隙，
+// 所以边栏的行紧挨着排、占满整行，悬停时加深并把文字往右推一点，选中的那一行保持金色并带箭头。
+internal sealed class Nav(GameArt art)
+{
+    // 每一行亮起的程度，移开后很快淡掉。直接跳变在快速划过时会闪。
+    private readonly Dictionary<uint, float> lit = [];
+
+    public static float RowHeight => 26 * GameArt.Scale;
+
+    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量。
+    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, Vector4? tailInk = null)
+    {
+        var s = GameArt.Scale; var id = ImGui.GetID(label); var min = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, RowHeight); var max = min + size;
+        bool pressed;
+        // 底色和文字都由这里画，原来的那份藏起来；用 Selectable 是为了保留键盘和手柄操作。
+        using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero))
+        using (ImRaii.PushColor(ImGuiCol.Header, 0u)) using (ImRaii.PushColor(ImGuiCol.HeaderHovered, 0u)) using (ImRaii.PushColor(ImGuiCol.HeaderActive, 0u))
+            pressed = ImGui.Selectable("##" + label, false, ImGuiSelectableFlags.None, size);
+        bool hovered = ImGui.IsItemHovered(), held = hovered && ImGui.IsItemActive();
+        var amount = Math.Clamp(lit.GetValueOrDefault(id) + ImGui.GetIO().DeltaTime / (hovered ? .06f : -.12f), 0, 1);
+        lit[id] = amount;
+        if (!ImGui.IsItemVisible()) return pressed;
+
+        var draw = ImGui.GetWindowDrawList(); var middle = (min.Y + max.Y) * .5f;
+        if (art.Skinned) art.NavRow(draw, min, max, selected, held ? 1.25f : amount);
+        else Plain(draw, min, max, selected, held, amount);
+        var x = min.X + (8 + indent) * s + 4 * s * amount;
+        if (caret is { } open)
+        {
+            if (art.Skinned) art.Arrow(draw, new(x + 4 * s, middle), open ? ImGuiDir.Down : ImGuiDir.Right, GameArt.ArrowKind.Dark, .8f * s);
+            else ImGuiP.RenderArrow(draw, new(x - 2 * s, middle - ImGui.GetFontSize() * .4f), ImGui.GetColorU32(ImGuiCol.Text), open ? ImGuiDir.Down : ImGuiDir.Right, .8f);
+            x += 14 * s;
+        }
+        var room = max.X - 8 * s;
+        if (tail is not null)
+        {
+            var width = ImGui.CalcTextSize(tail).X;
+            draw.AddText(new(room - width, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(tailInk ?? ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]), tail);
+            room -= width + 6 * s;
+        }
+        draw.PushClipRect(min, new(room, max.Y), true);
+        draw.AddText(new(x, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ink ?? ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), label.Split("##")[0]);
+        draw.PopClipRect();
+        return pressed;
+    }
+
+    // 皮肤没开时用当前样式的颜色，编辑样式时正好能看到这几个颜色的效果。
+    internal static void Plain(ImDrawListPtr draw, Vector2 min, Vector2 max, bool selected, bool held, float amount)
+    {
+        var colors = ImGui.GetStyle().Colors; var rounding = Math.Min(ImGui.GetStyle().FrameRounding, (max.Y - min.Y) * .5f);
+        if (selected) draw.AddRectFilled(min, max, ImGui.GetColorU32(colors[(int)ImGuiCol.Header]), rounding);
+        if (amount <= 0) return;
+        var glow = colors[(int)(held ? ImGuiCol.HeaderActive : ImGuiCol.HeaderHovered)];
+        draw.AddRectFilled(min, max, ImGui.GetColorU32(glow with { W = glow.W * Math.Min(1, amount) }), rounding);
+    }
+}
