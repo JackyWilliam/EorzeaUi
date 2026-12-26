@@ -6,6 +6,16 @@
 
 只在国服 XIVLauncherCN、Dalamud API 15 上测过。ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。
 
+## 安装
+
+在卫月设置里加入 DACT 的库链，再到 `/xlplugins` 搜索 **FFUI**：
+
+```text
+https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginmaster.json
+```
+
+不装 DACT 也能用。
+
 ## 功能
 
 - **皮肤**：窗口、按钮、进度条、下拉栏、标签页、复选框、滑条和菜单，都用本机游戏里的界面贴图画。贴图在运行时读取，不随插件分发，也不在这个仓库里。
@@ -48,3 +58,9 @@ bash check.sh
 - `preview/Preview.csproj`：DACT 源码的位置，要用到它测试里的两个渲染文件。
 
 卫月更新后要重新生成引用、编译并跑完检查，再换进游戏。
+
+## 协议
+
+[AGPL-3.0](LICENSE)，与卫月（[Dalamud](https://github.com/goatcorp/Dalamud)）一致：重排的窗口对照卫月原窗口重写，并直接调用它的内部代码。
+
+游戏贴图属于 SQUARE ENIX，运行时从本机游戏读取，不在本仓库，也不随插件分发。
