@@ -262,9 +262,34 @@ internal static unsafe class CoreWork
             var tip = TextAt("悬停看提示"); for (var i = 0; i < 20; i++) Frame(tip); Shot("菜单-" + kind + "-提示"); Tap("名称"); Idle(3); Shot("菜单-" + kind + "-下拉"); Click(900, 700);
         }
         Console.WriteLine("菜单颜色还原: " + (meter.Seen.Length == 0 ? "正常" : meter.Seen)); system.RemoveWindow(meter); installer.IsOpen = true; Idle(6);
-        foreach (var (name, help) in new[] { ("/eorzeaui", "开关 FF14 界面。/eorzeaui search 打开快捷搜索，/eorzeaui config 打开设置"), ("/foo", "Opens the window. /foo reset clears everything"), ("/pdr", "/pdr"), ("/a", null as string) })
-            Console.WriteLine($"命令用法 {name}: [{string.Join("] [", EorzeaUi.Windows.InstallerView.Usages(name, help))}]");
+        // 前面是各种写法的真实例子，后面几条确认不会把句子当成命令
+        foreach (var (name, help, want) in new (string, string?, string)[]
+        {
+            ("/wrath", Wrath, "/wrath auto|/wrath debug|/scombo"),
+            ("/at", "toggles TextAdvance plugin.\\n/at y|yes|e|enable - turns on TextAdvance.\r\n/at mtq - move to the first available quest location, if present (requires navmesh)", "/at y|/at mtq"),
+            ("/vnav", "/vnav 或 /vnavmesh：打开或关闭插件窗口。\r\n/vnav moveto <X> <Y> <Z>：寻路移动到指定世界坐标。\r\n坐标按 X、Y、Z 顺序填写。\r\n/vnav stop：停止当前移动。", "/vnav moveto <X> <Y> <Z>|/vnav stop"),
+            ("/qst", "/qst do <questId> - highlights the specified quest\n/qst do - clears the highlighted quest", "/qst do <questId>|/qst do"),
+            ("/li", "-- Main Travel --\n/li → go to your home world\n/li <world>, tp <location> → go to specified aetheryte destination", "/li <world>, tp <location>"),
+            ("/eorzeaui", "开关 FF14 界面。/eorzeaui search 打开快捷搜索，/eorzeaui config 打开设置", "/eorzeaui search|/eorzeaui config"),
+            ("/foo", "Opens the window. /foo reset clears everything", ""), ("/foo", "/foo opens the main window and shows everything", ""), ("/pdr", "/pdr", ""), ("/a", null, ""),
+        })
+        {
+            var got = string.Join('|', EorzeaUi.Windows.CommandHelp.Read(name, help, new HashSet<string> { name }).SelectMany(x => x.Copies));
+            Console.WriteLine($"命令用法 {name}: {(got == want ? "对" : "不对，应为 [" + want + "]")} [{got}]");
+        }
+        // 可选：把本机插件里收集到的说明整批拆一遍给人看。那些文字是别人写的，不进库。
+        if (Environment.GetEnvironmentVariable("EORZEA_HELP") is { Length: > 0 } file) foreach (var item in File.ReadAllText(file).Split('\0'))
+        {
+            var part = item.Split('\x01'); var name = System.Text.RegularExpressions.Regex.Match(part[1], "/[a-z][a-z0-9_]+").Value; Console.WriteLine("〔" + part[0] + " " + name + "〕");
+            // 详情页每一帧都会用到，太慢会拖累游戏
+            for (var i = 0; i < 50; i++) EorzeaUi.Windows.CommandHelp.Read(name, part[1], new HashSet<string> { name });
+            var watch = System.Diagnostics.Stopwatch.StartNew(); for (var i = 0; i < 100; i++) EorzeaUi.Windows.CommandHelp.Read(name, part[1], new HashSet<string> { name }); Console.WriteLine($"拆说明耗时 {watch.Elapsed.TotalMilliseconds * 10:0} 微秒/次，{part[1].Length} 字");
+            foreach (var line in EorzeaUi.Windows.CommandHelp.Read(name, part[1], new HashSet<string> { name })) Console.WriteLine($"〔〕  {(line.Own ? "行" : "段")} [{string.Join("] [", line.Copies)}] {line.Text.ReplaceLineEndings(" ⏎ ")}");
+        }
     }
+
+    // Wrath Combo 的原文：用户就是在它这里发现带后缀的命令没有按钮的
+    private const string Wrath = "Open a window to edit custom combo settings.\n/wrath auto → Toggle Auto-rotation on/off.\n/wrath debug → Dumps a debug log onto your desktop for developers.\n/scombo → Old alias from XIVSlothCombo, still works!";
 
     // 侧栏悬停：指着没选中的、指着已选中的、按住，三种样子都要和平时分得清
     private static void Navigation(DalamudInterface ui)
@@ -590,6 +615,16 @@ internal static unsafe class CoreWork
         groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.All; Idle(6);
         Tap("示例战斗统计"); Idle(4); Shot("复制-命令"); var command = texts.Select(x => x.Text).First(x => x.StartsWith("/sample"));
         ImGui.SetClipboardText(""); Tap(command); Console.WriteLine($"点命令按钮 {command}: 剪贴板=“{ImGui.GetClipboardText()}”，显示已复制={Has("已复制")}"); Shot("复制-点过"); Thread.Sleep(1600); Idle(); Console.WriteLine("之后变回命令=" + (Has(command) && !Has("已复制")));
+        // 说明里每条带后缀的命令都要有自己的按钮，点了复制的是那一条
+        foreach (var tail in new[] { " auto", " debug" })
+        {
+            var use = texts.Select(x => x.Text).FirstOrDefault(x => x.StartsWith("/wrath") && x.EndsWith(tail)); if (use is null) { Console.WriteLine("后缀命令没有按钮:" + tail); continue; }
+            ImGui.SetClipboardText(""); Tap(use); Console.WriteLine($"点后缀命令 {use}: 剪贴板=“{ImGui.GetClipboardText()}”"); Thread.Sleep(1600); Idle();
+        }
+        var cut = texts.Select(x => x.Text).FirstOrDefault(x => x.StartsWith("/wrath") && x.EndsWith("…")); Console.WriteLine("太长的命令按钮上显示: " + (cut ?? "没有截短"));
+        // 说明变长以后，下面几个按钮要滚下去才点得到
+        var spot = TextAt("命令"); for (var i = 0; i < 40; i++) { ImGui.GetIO().AddMouseWheelEvent(0, -1); Frame(spot); } Idle(4); Shot("复制-滚到底");
+        if (cut is not null) { ImGui.SetClipboardText(""); Tap(cut); Console.WriteLine("太长的命令复制到: " + ImGui.GetClipboardText()); }
         Tap("复制来源"); Console.WriteLine("复制来源: " + ImGui.GetClipboardText()); groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Available; Idle(6);
 
         // 用鼠标真实点击：选中未安装的插件、右键菜单、折叠仓库、筛选、搜索。
@@ -721,7 +756,7 @@ internal static unsafe class CoreWork
             installed.Add(plugin); iconMap[id.ToString()] = iconMap[remote.InternalName];
             profiles.DefaultProfile.modelV1.Plugins.Add(new() { InternalName = remote.InternalName, WorkingPluginId = id, IsEnabled = row.State != "停用" });
             if (row.State == "更新") updates.Add(new(plugin, remote, false));
-            if (i is 0 or 1) foreach (var (command, help) in new[] { ("/sample" + i, "打开主窗口"), ("/sample" + i + " config", "打开设置") })
+            if (i is 0 or 1) foreach (var (command, help) in new[] { ("/sample" + i, "打开主窗口"), ("/sample" + i + " config", "打开设置"), ("/wrath" + i, Wrath.Replace("/wrath", "/wrath" + i) + "\n/wrath" + i + " auto target <damage|healer> <mode> <very long placeholder> - Sets the target mode") })
             { var info = new CommandInfo((_, _) => { }) { HelpMessage = help }; map[command] = info; owner[(command, info)] = remote.InternalName; }
         }
 

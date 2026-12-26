@@ -460,7 +460,9 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         using var id = ImRaii.PushId(text);
         var done = copied == text && Environment.TickCount64 - copiedAt < 1500;
         // 宽度按原来的字算，变成“已复制”时按钮不会缩一下
-        var width = ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Copy, label);
+        var width = ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Copy, label); var room = ImGui.GetContentRegionAvail().X;
+        // 参数多的命令会比这一栏还宽。按钮上截短，悬停能看到完整的，复制的也是完整的。
+        if (width > room) { while (label.Length > 1 && ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Copy, label + "…") > room) label = label[..^1]; label += "…"; width = room; }
         if (ImGuiComponents.IconButtonWithText(done ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy, done ? "已复制" : label, size: new Vector2(width, 0))) { ImGui.SetClipboardText(text); copied = text; copiedAt = Environment.TickCount64; }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("点一下复制\n" + text);
     }
@@ -471,23 +473,30 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         if (ImGui.GetItemRectMax().X + gap + width <= ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X) ImGui.SameLine(0, gap);
     }
 
-    // 说明里常把带参数的用法也写进去，例如“/eorzeaui search 打开快捷搜索”，一起找出来。
-    // 只认后面紧跟中文的写法；英文说明里参数和句子分不开，不猜。
-    internal static IEnumerable<string> Usages(string name, string? help)
-        => Regex.Matches(help ?? "", Regex.Escape(name) + @"(?: [\w-]+){1,3}(?= *[\u4e00-\u9fff，。：；、（])", RegexOptions.ECMAScript).Select(x => x.Value).Distinct().Where(x => x != name);
-
     private void Commands(LocalPlugin plugin)
     {
         var commands = Service<CommandManager>.Get();
         var own = commands.Commands.Where(x => x.Value is { ShowInHelp: true } && commands.GetHandlerAssemblyName(x.Key, x.Value) == plugin.InternalName).OrderBy(x => x.Value.DisplayOrder).ThenBy(x => x.Key).ToList();
         if (own.Count == 0) return;
         Heading("命令");
+        // 主命令各有自己的按钮，说明里再提到时不重复给
+        var seen = own.Select(x => x.Key).ToHashSet();
         foreach (var (name, info) in own)
         {
-            Copy(name, name);
-            foreach (var usage in Usages(name, info.HelpMessage)) { Flow(ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Copy, usage), ImGui.GetStyle().ItemSpacing.X); Copy(usage, usage); }
-            if (!string.IsNullOrWhiteSpace(info.HelpMessage)) ImGui.TextWrapped(info.HelpMessage);
-            ImGuiHelpers.ScaledDummy(2);
+            Copy(name, name); var first = true;
+            foreach (var line in CommandHelp.Read(name, info.HelpMessage, seen))
+            {
+                if (line.Own && line.Copies.Count > 0) ImGuiHelpers.ScaledDummy(3);
+                for (var i = 0; i < line.Copies.Count; i++)
+                {
+                    // 从一段话里找出来的几条排成一行，第一段的接在主命令后面
+                    if (i > 0 || (first && !line.Own)) Flow(ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Copy, line.Copies[i]), ImGui.GetStyle().ItemSpacing.X);
+                    Copy(line.Copies[i], line.Copies[i]);
+                }
+                if (line.Text.Length > 0) ImGui.TextWrapped(line.Text);
+                first = false;
+            }
+            ImGuiHelpers.ScaledDummy(6);
         }
     }
 
