@@ -47,6 +47,12 @@ public sealed class Plugin : IDalamudPlugin
     // 出错自动关闭只管这一次运行，不写进设置，修好后重启就恢复。
     private bool halted;
     private volatile Exception? failure;
+    // 命令说明登记之后不会自己变，换语言时要改
+    private CommandInfo? help;
+    private static string Help => T("开关 FF14 界面。/ffui search 打开快捷搜索，/ffui config 打开设置");
+
+    // 在卫月设置里换语言后马上跟着换，不用重启
+    private void Speak(string code) { Lang.Use(code); if (help is not null) help.HelpMessage = Help; }
 
     private sealed class Hooker(IGameInteropProvider interop) : IHooker, IDisposable
     {
@@ -64,6 +70,8 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin(IDalamudPluginInterface plugin, IGameInteropProvider interop, ITextureProvider provider, IDataManager data, ICommandManager commands, IPluginLog log, IChatGui chat, IClientState client, ICondition condition)
     {
         this.plugin = plugin; this.commands = commands; this.log = log; this.chat = chat; this.client = client; this.condition = condition;
+        // 先定好语言，后面建的窗口和命令说明都要用到
+        Speak(plugin.UiLanguage); plugin.LanguageChanged += Speak;
         hooker = new(interop);
         options = plugin.GetPluginConfig() as Options ?? new(); hotkey = new(options);
         var art = new GameArt(name => textures.TryGetValue(name, out var wrap) ? wrap.Handle : null);
@@ -77,25 +85,25 @@ public sealed class Plugin : IDalamudPlugin
         own.AddWindow(search); own.AddWindow(panel); own.AddWindow(guide);
         windows = new(art, quick, options, Save, exception =>
         {
-            log.Error(exception, "新窗口出错，已换回原版");
-            chat.PrintError($"[FFUI] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）");
+            log.Error(exception, T("新窗口出错，已换回原版"));
+            chat.PrintError(F($"[FFUI] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）"));
         });
         try
         {
             var version = ImGui.GetVersion();
-            if (!version.StartsWith(TestedImGui, StringComparison.Ordinal)) throw new NotSupportedException($"ImGui {version} 尚未核对，只支持 {TestedImGui}。");
+            if (!version.StartsWith(TestedImGui, StringComparison.Ordinal)) throw new NotSupportedException(F($"ImGui {version} 尚未核对，只支持 {TestedImGui}。"));
             hooks = new(FindCimgui(), hooker, art, OnFail)
             {
                 Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
             };
-            hooks.Warn = exception => log.Warning(exception, "文字按底色换深浅出错，已停用这一项");
-            if (hooks.Missing.Count > 0) log.Warning("这些控件没有找到入口，保持原样：{Missing}", string.Join(", ", hooks.Missing));
+            hooks.Warn = exception => log.Warning(exception, T("文字按底色换深浅出错，已停用这一项"));
+            if (hooks.Missing.Count > 0) log.Warning(T("这些控件没有找到入口，保持原样：{Missing}"), string.Join(", ", hooks.Missing));
             // 全部入口都记下原函数之后再一起启用，否则绘制线程可能先进到还没准备好的拦截里。
             hooker.Enable();
         }
-        catch { hooker.Dispose(); large.Dispose(); throw; }
+        catch { plugin.LanguageChanged -= Speak; hooker.Dispose(); large.Dispose(); throw; }
         _ = LoadTextures(provider, data);
-        commands.AddHandler(Command, new CommandInfo(OnCommand) { HelpMessage = "开关 FF14 界面。/ffui search 打开快捷搜索，/ffui config 打开设置" });
+        commands.AddHandler(Command, help = new CommandInfo(OnCommand) { HelpMessage = Help });
         commands.AddHandler(OldCommand, new CommandInfo(OnCommand) { ShowInHelp = false });
         plugin.UiBuilder.Draw += Tick;
         plugin.UiBuilder.OpenMainUi += OpenSearch;
@@ -111,7 +119,7 @@ public sealed class Plugin : IDalamudPlugin
             if (!module.ModuleName.Equals("cimgui.dll", StringComparison.OrdinalIgnoreCase)) continue;
             if (NativeLibrary.TryGetExport(module.BaseAddress, "igGetCurrentContext", out var address) && ((delegate* unmanaged[Cdecl]<nint>)address)() == context) return module.BaseAddress;
         }
-        throw new DllNotFoundException("没有找到 Dalamud 正在使用的 cimgui.dll。");
+        throw new DllNotFoundException(T("没有找到 Dalamud 正在使用的 cimgui.dll。"));
     }
 
     private async Task LoadTextures(ITextureProvider provider, IDataManager data)
@@ -143,8 +151,8 @@ public sealed class Plugin : IDalamudPlugin
         if (failure is { } exception)
         {
             failure = null; halted = true;
-            log.Error(exception, "FFUI 绘制失败，已自动关闭");
-            chat.PrintError($"[FFUI] 出错，已自动关闭：{exception.Message}（输入 {Command} 可重试）");
+            log.Error(exception, T("FFUI 绘制失败，已自动关闭"));
+            chat.PrintError(F($"[FFUI] 出错，已自动关闭：{exception.Message}（输入 {Command} 可重试）"));
         }
         // 手动关掉过一次就算处理过那次错误，再打开时重新尝试
         if (!options.Skin) halted = false;
@@ -208,14 +216,14 @@ public sealed class Plugin : IDalamudPlugin
     private void OpenSearch()
     {
         try { search.ToggleSearch(); }
-        catch (Exception exception) { log.Error(exception, "快捷搜索打不开"); chat.PrintError($"[FFUI] 快捷搜索打不开：{exception.Message}"); }
+        catch (Exception exception) { log.Error(exception, T("快捷搜索打不开")); chat.PrintError(F($"[FFUI] 快捷搜索打不开：{exception.Message}")); }
     }
 
     private void OpenPanel() => panel.IsOpen = true;
 
     public void Dispose()
     {
-        unloading.Cancel();
+        unloading.Cancel(); plugin.LanguageChanged -= Speak;
         plugin.UiBuilder.Draw -= Tick;
         plugin.UiBuilder.OpenMainUi -= OpenSearch;
         plugin.UiBuilder.OpenConfigUi -= OpenPanel;

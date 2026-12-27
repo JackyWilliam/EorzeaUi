@@ -33,7 +33,7 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
         Swap(ui.consoleWindow, new ConsoleView(ui.consoleWindow).Draw);
         Swap(ui.titleScreenMenuWindow, new TitleMenuView(ui.titleScreenMenuWindow, art).Draw);
         Swap(ui.dataWindow, new DataView(ui.dataWindow, new(art)).Draw);
-        Swap(ui.pluginStatWindow, new StatView(ui.pluginStatWindow).Draw, title: "插件性能");
+        Swap(ui.pluginStatWindow, new StatView(ui.pluginStatWindow).Draw, title: () => T("插件性能"));
         var editor = new StyleEditorView(ui.styleEditorWindow, new(art));
         Swap(ui.styleEditorWindow, editor.Draw, editor.Closing);
         Enlarge(ui.dataWindow);
@@ -57,7 +57,7 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
         restore = () => { window.Size = size; window.SizeConstraints = limits; };
     }
 
-    private void Swap(IWindow original, Action draw, Action? closing = null, string? title = null, Func<bool>? busy = null)
+    private void Swap(IWindow original, Action draw, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null)
     {
         var relay = new RelayWindow(original, draw, Fail, closing, title, busy);
         Exchange(original, relay);

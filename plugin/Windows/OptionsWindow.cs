@@ -19,8 +19,8 @@ internal sealed class OptionsWindow : Window
     {
         RespectCloseHotkey = !quick.KeepOpen;
         var skin = options.Skin;
-        if (ImGui.Checkbox("使用 FF14 界面", ref skin)) { options.Skin = skin; save(); }
-        QuickSearch.Note("包括控件皮肤和重新排版的窗口。也可以输入 /ffui 开关。");
+        if (ImGui.Checkbox(T("使用 FF14 界面"), ref skin)) { options.Skin = skin; save(); }
+        QuickSearch.Note(T("包括控件皮肤和重新排版的窗口。也可以输入 /ffui 开关。"));
         ImGui.Separator();
         quick.Keys();
         ImGui.Separator();

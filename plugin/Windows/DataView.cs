@@ -31,7 +31,7 @@ internal sealed class DataView(DataWindow window, Nav side)
     internal static (string Group, string Name) Describe(IDataWindowWidget widget)
     {
         var type = widget.GetType().Name;
-        foreach (var (title, tools) in Groups) foreach (var tool in tools) if (tool.Type == type) return (title, tool.Name);
+        foreach (var (title, tools) in Groups) foreach (var tool in tools) if (tool.Type == type) return (title, T(tool.Name));
         return (Rest, widget.DisplayName);
     }
 
@@ -44,9 +44,9 @@ internal sealed class DataView(DataWindow window, Nav side)
         {
             using (ImRaii.Group())
             {
-                ImGui.SetNextItemWidth(180 * s);
-                ImGui.InputTextWithHint("##find", "搜索工具", ref find, 60, ImGuiInputTextFlags.AutoSelectAll);
-                using var nav = ImRaii.Child("##nav", new Vector2(180 * s, 0), true, ImGuiWindowFlags.AlwaysUseWindowPadding);
+                ImGui.SetNextItemWidth(Room(180) * s);
+                ImGui.InputTextWithHint("##find", T("搜索工具"), ref find, 60, ImGuiInputTextFlags.AutoSelectAll);
+                using var nav = ImRaii.Child("##nav", new Vector2(Room(180) * s, 0), true, ImGuiWindowFlags.AlwaysUseWindowPadding);
                 if (nav) Navigation();
             }
             ImGui.SameLine();
@@ -63,7 +63,7 @@ internal sealed class DataView(DataWindow window, Nav side)
         {
             var found = all.Where(x => Matches(x.Widget, x.Info, words)).ToList();
             foreach (var (widget, info) in found) Entry(widget, info.Name, 0);
-            if (found.Count == 0) ImGui.TextColored(ImGuiColors.DalamudGrey, "没有匹配的工具");
+            if (found.Count == 0) ImGui.TextColored(ImGuiColors.DalamudGrey, T("没有匹配的工具"));
             return;
         }
         foreach (var title in Groups.Select(group => group.Title).Append(Rest))
@@ -71,7 +71,7 @@ internal sealed class DataView(DataWindow window, Nav side)
             var tools = all.Where(x => x.Info.Group == title).OrderBy(x => order.IndexOf(x.Widget.GetType().Name)).ToList();
             if (tools.Count == 0) continue;
             var expanded = open.Contains(title);
-            if (side.Item(title + "##group", false, expanded, tail: tools.Count.ToString()) && !open.Remove(title)) open.Add(title);
+            if (side.Item(T(title) + "##" + title, false, expanded, tail: tools.Count.ToString()) && !open.Remove(title)) open.Add(title);
             if (expanded) foreach (var (widget, info) in tools) Entry(widget, info.Name, 14);
             ImGui.Separator();
         }
@@ -80,7 +80,7 @@ internal sealed class DataView(DataWindow window, Nav side)
     // 原名、命令里的简称、分组名也能搜到，习惯了 /xldata 简称的人照样能用
     private static bool Matches(IDataWindowWidget widget, (string Group, string Name) info, string words)
     {
-        string[] texts = [info.Name, info.Group, widget.DisplayName, .. widget.CommandShortcuts ?? []];
+        string[] texts = [info.Name, T(info.Group), widget.DisplayName, .. widget.CommandShortcuts ?? []];
         return texts.Any(text => text.Contains(words, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -89,31 +89,32 @@ internal sealed class DataView(DataWindow window, Nav side)
         if (side.Item($"{name}##{widget.GetType().Name}", window.CurrentWidget == widget, indent: indent)) window.CurrentWidget = widget;
         if (!ImGui.IsItemHovered()) return;
         var command = widget.CommandShortcuts is [var first, ..] ? $"/xldata {first}" : "";
-        var original = widget.DisplayName == name ? "" : widget.DisplayName;
-        if (command.Length + original.Length > 0) ImGui.SetTooltip(string.Join("\n", new[] { original, command }.Where(x => x.Length > 0)));
+        var original = widget.DisplayName == name ? "" : widget.DisplayName; var full = side.Cut ? name : "";
+        if (command.Length + original.Length > 0) ImGui.SetTooltip(string.Join("\n", new[] { full, original, command }.Where(x => x.Length > 0)));
     }
 
     // 返回这一帧是否要把内容复制到剪贴板
     private bool Toolbar()
     {
-        var hide = window.selectionCollapsed ? "展开列表" : "收起列表"; const string copy = "复制内容", pop = "单独窗口", reload = "重新读取";
+        var hide = window.selectionCollapsed ? T("展开列表") : T("收起列表"); string copy = T("复制内容"), pop = T("单独窗口"), reload = T("重新读取");
         var gap = ImGui.GetStyle().ItemSpacing.X;
         var buttons = new[] { hide, copy, pop, reload }.Sum(text => ImGuiHelpers.GetButtonSize(text).X) + gap * 3;
         var name = Describe(window.CurrentWidget).Name; var start = ImGui.GetCursorPosX(); var room = ImGui.GetContentRegionAvail().X;
         // 放不下就不写名称，左边列表里本来就标着选中的是哪个
         if (ImGui.CalcTextSize(name).X + gap * 2 + buttons <= room) { ImGui.AlignTextToFramePadding(); ImGui.TextColored(ImGuiColors.DalamudOrange, name); ImGui.SameLine(); ImGui.SetCursorPosX(start + room - buttons); }
         if (ImGui.Button(hide)) window.selectionCollapsed = !window.selectionCollapsed;
-        ImGui.SameLine();
+        Next(copy);
         var wanted = ImGui.Button(copy);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("把下面显示的文字复制到剪贴板");
-        ImGui.SameLine();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("把下面显示的文字复制到剪贴板"));
+        Next(pop);
         if (ImGui.Button(pop) && window.popOutWindows.All(other => other.Widget != window.CurrentWidget))
             window.popOutWindows.Add(new WidgetPopOutWindow(window.windowSystem, window.CurrentWidget) { OnCloseAction = closed => window.popOutWindows.Remove(closed) });
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("把这个工具放到单独的窗口里");
-        ImGui.SameLine();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("把这个工具放到单独的窗口里"));
+        Next(reload);
         if (ImGui.Button(reload)) { window.isLoaded = false; window.Load(); }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("重新读取所有工具的数据");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("重新读取所有工具的数据"));
         return wanted;
+        void Next(string text) => Short.Flow(ImGuiHelpers.GetButtonSize(text).X, gap);
     }
 
     private void Content(bool copy)
@@ -124,14 +125,14 @@ internal sealed class DataView(DataWindow window, Nav side)
         // 工具大多直接读游戏内存，出错只影响它自己，不能让整个新窗口跟着退回原版
         try
         {
-            if (window.CurrentWidget.Ready) window.CurrentWidget.Draw(); else ImGui.TextColored(ImGuiColors.DalamudGrey, "数据还没准备好");
+            if (window.CurrentWidget.Ready) window.CurrentWidget.Draw(); else ImGui.TextColored(ImGuiColors.DalamudGrey, T("数据还没准备好"));
             window.isExcept = false;
         }
         catch (Exception exception)
         {
             if (!window.isExcept) Log.Error(exception, "Could not draw data"); // 只记第一次，否则每帧一条
             window.isExcept = true;
-            ImGui.TextColored(ImGuiColors.DalamudRed, "这个工具出错了"); ImGui.TextWrapped(exception.ToString());
+            ImGui.TextColored(ImGuiColors.DalamudRed, T("这个工具出错了")); ImGui.TextWrapped(exception.ToString());
         }
         if (copy) ImGui.LogFinish();
     }

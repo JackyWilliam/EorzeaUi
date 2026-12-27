@@ -20,7 +20,7 @@ namespace EorzeaUi.Windows
     // 顶替卫月自带窗口在窗口列表里的位置：开关、焦点、大小、打开和关闭时的处理全部转给原窗口，只有画面换成新的排版。
     // 这样命令、标题菜单和其他插件照旧操作原窗口，换回去时也不丢状态。不用 Harmony 打补丁，
     // 因为再带一份 Harmony 会多挂一层 JIT 钩子，国服卫月已经为此和加固插件冲突过。
-    internal sealed class RelayWindow(IWindow inner, Action draw, Action<Exception> fail, Action? closing = null, string? title = null, Func<bool>? busy = null) : IWindow
+    internal sealed class RelayWindow(IWindow inner, Action draw, Action<Exception> fail, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null) : IWindow
     {
         private int failures;
         private long pause;
@@ -28,19 +28,19 @@ namespace EorzeaUi.Windows
         // 插件正在更新或卸载的那一瞬间，它的数据会读不了。报一次错不代表新窗口不能用，隔半秒再试；连着几次都不行才换回原版。
         public void Draw()
         {
-            if (Environment.TickCount64 < pause) { ImGui.TextDisabled("正在刷新……"); return; }
+            if (Environment.TickCount64 < pause) { ImGui.TextDisabled(T("正在刷新……")); return; }
             try { draw(); failures = 0; }
             catch (Exception exception)
             {
                 if (++failures >= 5) { fail(exception); return; }
                 pause = Environment.TickCount64 + 500;
-                Log.Warning(exception, "FFUI 的窗口没画完，稍后重试");
+                Log.Warning(exception, T("FFUI 的窗口没画完，稍后重试"));
             }
         }
 
         public string? Namespace { get => inner.Namespace; set => inner.Namespace = value; }
         // “###”后面才是窗口的身份，只换前面显示的字，位置和大小的记录仍然对得上
-        public string WindowName { get => title is null || inner.WindowName.IndexOf("###") is var at && at < 0 ? inner.WindowName : title + inner.WindowName[at..]; set => inner.WindowName = value; }
+        public string WindowName { get => title is null || inner.WindowName.IndexOf("###") is var at && at < 0 ? inner.WindowName : title() + inner.WindowName[at..]; set => inner.WindowName = value; }
         public bool IsFocused { get => inner.IsFocused; set => inner.IsFocused = value; }
         public bool IsHovered { get => inner.IsHovered; set => inner.IsHovered = value; }
         public bool RespectCloseHotkey { get => inner.RespectCloseHotkey && busy?.Invoke() != true; set => inner.RespectCloseHotkey = value; }

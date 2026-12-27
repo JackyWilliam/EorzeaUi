@@ -311,7 +311,7 @@ internal sealed unsafe class SkinHooks
             foreach (ref var command in new Span<ImDrawCmd>(list.CmdBuffer.Data, list.CmdBuffer.Size))
                 if ((ulong)command.IdxOffset + command.ElemCount > (ulong)list.IdxBuffer.Size) { command.ElemCount = 0; bad++; }
         }
-        if (bad > 0 && !guarded) { guarded = true; fail(new InvalidOperationException($"有 {bad} 条绘制命令越界，已跳过")); }
+        if (bad > 0 && !guarded) { guarded = true; fail(new InvalidOperationException(F($"有 {bad} 条绘制命令越界，已跳过"))); }
     }
     private bool guarded;
 

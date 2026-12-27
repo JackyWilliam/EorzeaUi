@@ -44,7 +44,7 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     {
         var known = ColorNames.SelectMany(group => group.Items).Select(item => item.Key).ToHashSet();
         var rest = Slots.Keys.Concat(Shared.Keys).Where(key => !known.Contains(key)).Select(key => (key, key)).ToArray();
-        if (rest.Length > 0) yield return ("其他", rest);
+        if (rest.Length > 0) yield return (T("其他"), rest);
     }
 
     private StyleModel? editing, untouched; // 正在编辑的样式，和它没改过时的副本
@@ -67,13 +67,13 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
         var s = ImGuiHelpers.GlobalScale; var footer = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 3; var row = ImGui.GetFrameHeightWithSpacing();
         using (ImRaii.Group())
         {
-            using (var nav = ImRaii.Child("##nav", new Vector2(200 * s, -footer - row), true, ImGuiWindowFlags.AlwaysUseWindowPadding)) if (nav) List(config, styles);
-            var half = new Vector2((200 * s - ImGui.GetStyle().ItemSpacing.X) / 2, 0);
-            if (ImGui.Button("复制一份", half)) Leave(Duplicate);
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("以选中的样式为底新建一份");
+            using (var nav = ImRaii.Child("##nav", new Vector2(Room(200) * s, -footer - row), true, ImGuiWindowFlags.AlwaysUseWindowPadding)) if (nav) List(config, styles);
+            var half = new Vector2((Room(200) * s - ImGui.GetStyle().ItemSpacing.X) / 2, 0);
+            if (ImGui.Button(T("复制一份"), half)) Leave(Duplicate);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("以选中的样式为底新建一份"));
             ImGui.SameLine();
-            if (ImGui.Button("导入", half)) Leave(() => Import(config));
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("从剪贴板导入别人分享的样式");
+            if (ImGui.Button(T("导入"), half)) Leave(() => Import(config));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("从剪贴板导入别人分享的样式"));
         }
         ImGui.SameLine();
         using (ImRaii.Group())
@@ -104,14 +104,14 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     {
         for (var i = 0; i < styles.Count; i++)
         {
-            if (i is 0 or BuiltIn) { if (i > 0) ImGuiHelpers.ScaledDummy(6); ImGui.TextColored(ImGuiColors.DalamudGrey, i == 0 ? "自带" : "我的"); }
+            if (i is 0 or BuiltIn) { if (i > 0) ImGuiHelpers.ScaledDummy(6); ImGui.TextColored(ImGuiColors.DalamudGrey, i == 0 ? T("自带") : T("我的")); }
             var index = i;
-            if (side.Item($"{styles[i].Name}##{i}", i == window.currentSel, tail: styles[i].Name == config.ChosenStyle ? "使用中" : null) && i != window.currentSel) Leave(() => Select(config, index));
+            if (side.Item($"{styles[i].Name}##{i}", i == window.currentSel, tail: styles[i].Name == config.ChosenStyle ? T("使用中") : null) && i != window.currentSel) Leave(() => Select(config, index));
         }
     }
 
     // 有改动没保存时先问一声，再换到别的样式
-    private void Leave(Action then) { if (dirty) { blocked = then; popup = "还没保存"; } else later = then; }
+    private void Leave(Action then) { if (dirty) { blocked = then; popup = T("还没保存"); } else later = then; }
 
     private void Select(DalamudConfiguration config, int index)
     {
@@ -129,7 +129,7 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     private void Duplicate()
     {
         var config = Service<DalamudConfiguration>.Get(); var source = config.SavedStyles![window.currentSel];
-        Add(config, Compat.Copy(source), source.Name + " 副本");
+        Add(config, Compat.Copy(source), F($"{source.Name} 副本"));
     }
 
     // 卫月按名称记住用的是哪个样式，重名就分不清了
@@ -144,49 +144,49 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     {
         try
         {
-            var style = StyleModel.Deserialize(ImGui.GetClipboardText().Trim()) ?? throw new FormatException("内容是空的");
-            Add(config, style, string.IsNullOrWhiteSpace(style.Name) ? "导入的样式" : style.Name);
+            var style = StyleModel.Deserialize(ImGui.GetClipboardText().Trim()) ?? throw new FormatException(T("内容是空的"));
+            Add(config, style, string.IsNullOrWhiteSpace(style.Name) ? T("导入的样式") : style.Name);
         }
-        catch (Exception exception) { Log.Error(exception, "Could not import style"); problem = "剪贴板里不是有效的样式"; }
+        catch (Exception exception) { Log.Error(exception, "Could not import style"); problem = T("剪贴板里不是有效的样式"); }
     }
 
     private void Heading(StyleModel model)
     {
-        const string rename = "重命名", delete = "删除"; var copy = copied ? "已复制" : "复制分享码";
+        string rename = T("重命名"), delete = T("删除"); var copy = copied ? T("已复制") : T("复制分享码");
         var gap = ImGui.GetStyle().ItemSpacing.X; var start = ImGui.GetCursorPosX(); var room = ImGui.GetContentRegionAvail().X; var own = window.currentSel >= BuiltIn;
-        var buttons = new[] { rename, "复制分享码", delete }.Sum(text => ImGuiHelpers.GetButtonSize(text).X) + gap * 2;
+        var buttons = new[] { rename, T("复制分享码"), delete }.Sum(text => ImGuiHelpers.GetButtonSize(text).X) + gap * 2;
         ImGui.AlignTextToFramePadding();
         var at = ImGui.GetCursorScreenPos(); ImGui.PushClipRect(at, at + new Vector2(room - buttons - gap, ImGui.GetFrameHeight()), true);
         ImGui.TextColored(ImGuiColors.DalamudOrange, model.Name); ImGui.PopClipRect();
         ImGui.SameLine(); ImGui.SetCursorPosX(start + room - buttons); // 在分组里 SameLine 的偏移会多算一次分组的位置
-        using (ImRaii.Disabled(!own)) if (ImGui.Button(rename)) { window.renameText = model.Name; popup = "重命名样式"; }
+        using (ImRaii.Disabled(!own)) if (ImGui.Button(rename)) { window.renameText = model.Name; popup = T("重命名样式"); }
         ImGui.SameLine();
-        if (ImGui.Button(copy + "###copy", new Vector2(ImGuiHelpers.GetButtonSize("复制分享码").X, 0)))
+        if (ImGui.Button(copy + "###copy", new Vector2(ImGuiHelpers.GetButtonSize(T("复制分享码")).X, 0)))
         {
             // 自带样式用保存的那份；自己的样式连没保存的修改一起复制，所见即所得
             var style = own ? StyleModelV1.Get() : Compat.Copy(model); style.Name = model.Name;
             ImGui.SetClipboardText(style.Serialize()); copied = true;
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("复制到剪贴板，别人点“导入”就能用"); else copied = false;
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("复制到剪贴板，别人点“导入”就能用")); else copied = false;
         ImGui.SameLine();
-        using (ImRaii.Disabled(!own)) if (ImGui.Button(delete)) popup = "删除样式";
+        using (ImRaii.Disabled(!own)) if (ImGui.Button(delete)) popup = T("删除样式");
     }
 
     private void Body(DalamudConfiguration config, StyleModel model)
     {
         using var tabs = ImRaii.TabBar("##tabs");
         if (!tabs) return;
-        using (var tab = ImRaii.TabItem("颜色")) if (tab) { Warn(); Sampled("##colors", () => Colors(model)); }
-        using (var tab = ImRaii.TabItem("尺寸")) if (tab) { Warn(); Sampled("##sizes", Sizes); }
-        if (model is StyleModelV1 style) using (var tab = ImRaii.TabItem("毛玻璃")) if (tab) { Warn(); using var area = ImRaii.Child("##blur", Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding); if (area) using (Locked()) Blur(style); }
-        using (var tab = ImRaii.TabItem("角色")) if (tab) Characters(config);
+        using (var tab = ImRaii.TabItem(T("颜色"))) if (tab) { Warn(); Sampled("##colors", () => Colors(model)); }
+        using (var tab = ImRaii.TabItem(T("尺寸"))) if (tab) { Warn(); Sampled("##sizes", Sizes); }
+        if (model is StyleModelV1 style) using (var tab = ImRaii.TabItem(T("毛玻璃"))) if (tab) { Warn(); using var area = ImRaii.Child("##blur", Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding); if (area) using (Locked()) Blur(style); }
+        using (var tab = ImRaii.TabItem(T("角色"))) if (tab) Characters(config);
     }
 
     private ImRaii.DisabledDisposable Locked() => ImRaii.Disabled(window.currentSel < BuiltIn);
 
     private void Warn()
     {
-        if (window.currentSel < BuiltIn) { ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetStyle().WindowPadding.X); ImGui.TextColored(ImGuiColors.DalamudOrange, "自带的样式不能改，点左下角“复制一份”后再改"); }
+        if (window.currentSel < BuiltIn) { ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetStyle().WindowPadding.X); ImGui.TextColored(ImGuiColors.DalamudOrange, T("自带的样式不能改，点左下角“复制一份”后再改")); }
     }
 
     // 编辑区下面放一排常用控件，改完马上看得到效果
@@ -202,15 +202,15 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     private void Sample()
     {
         var width = 130 * ImGuiHelpers.GlobalScale;
-        ImGui.TextColored(ImGuiColors.DalamudGrey, "效果示例");
-        ImGui.Button("按钮"); ImGui.SameLine();
-        using (ImRaii.Disabled()) ImGui.Button("不可用");
-        ImGui.SameLine(); ImGui.Checkbox("勾选", ref tick);
-        ImGui.SameLine(); if (ImGui.RadioButton("甲", choice == 0)) choice = 0;
-        ImGui.SameLine(); if (ImGui.RadioButton("乙", choice == 1)) choice = 1;
-        ImGui.SameLine(); ImGui.TextDisabled("次要文字");
-        ImGui.SetNextItemWidth(width); ImGui.InputTextWithHint("##typed", "输入框", ref typed, 60);
-        ImGui.SameLine(); ImGui.SetNextItemWidth(width); ImGui.Combo("##choice", ref choice, ["选项甲", "选项乙"], 2);
+        ImGui.TextColored(ImGuiColors.DalamudGrey, T("效果示例"));
+        ImGui.Button(T("按钮")); ImGui.SameLine();
+        using (ImRaii.Disabled()) ImGui.Button(T("不可用"));
+        ImGui.SameLine(); ImGui.Checkbox(T("勾选"), ref tick);
+        ImGui.SameLine(); if (ImGui.RadioButton(T("甲"), choice == 0)) choice = 0;
+        ImGui.SameLine(); if (ImGui.RadioButton(T("乙"), choice == 1)) choice = 1;
+        ImGui.SameLine(); ImGui.TextDisabled(T("次要文字"));
+        ImGui.SetNextItemWidth(width); ImGui.InputTextWithHint("##typed", T("输入框"), ref typed, 60);
+        ImGui.SameLine(); ImGui.SetNextItemWidth(width); ImGui.Combo("##choice", ref choice, [T("选项甲"), T("选项乙")], 2);
         ImGui.SameLine(); ImGui.SetNextItemWidth(width); ImGui.SliderFloat("##level", ref level, 0, 100, "%.0f");
         ImGui.SameLine(); ImGui.ProgressBar(level / 100, new Vector2(-1, 0));
     }
@@ -221,20 +221,20 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     {
         ImGui.SetNextItemWidth(220 * ImGuiHelpers.GlobalScale);
         // 自带样式虽然不能改，仍然可以搜索查看
-        ImGui.InputTextWithHint("##find", "搜索颜色", ref find, 60, ImGuiInputTextFlags.AutoSelectAll);
-        ImGui.SameLine(); ImGui.TextColored(ImGuiColors.DalamudGrey, "点色块调颜色，指着名称看原名");
+        ImGui.InputTextWithHint("##find", T("搜索颜色"), ref find, 60, ImGuiInputTextFlags.AutoSelectAll);
+        ImGui.SameLine(); Short.Note(T("点色块调颜色，指着名称看原名"), ImGuiColors.DalamudGrey, ImGui.GetContentRegionAvail().X);
         using var locked = Locked();
-        var columns = Math.Max(1, (int)(ImGui.GetContentRegionAvail().X / (215 * ImGuiHelpers.GlobalScale))); var any = false;
+        var columns = Math.Max(1, (int)(ImGui.GetContentRegionAvail().X / (Room(215) * ImGuiHelpers.GlobalScale))); var any = false;
         foreach (var (title, items) in ColorGroups)
         {
-            var found = items.Where(x => (Slots.ContainsKey(x.Key) || Shared.ContainsKey(x.Key)) && (x.Name.Contains(find.Trim(), StringComparison.OrdinalIgnoreCase) || x.Key.Contains(find.Trim(), StringComparison.OrdinalIgnoreCase) || title.Contains(find.Trim()))).ToList();
+            var found = items.Where(x => (Slots.ContainsKey(x.Key) || Shared.ContainsKey(x.Key)) && (T(x.Name).Contains(find.Trim(), StringComparison.OrdinalIgnoreCase) || x.Key.Contains(find.Trim(), StringComparison.OrdinalIgnoreCase) || T(title).Contains(find.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
             if (found.Count == 0) continue;
             any = true;
-            Title(title);
+            Title(T(title));
             using var table = ImRaii.Table("##" + title, columns, ImGuiTableFlags.SizingStretchSame);
-            if (table) foreach (var (key, name) in found) { ImGui.TableNextColumn(); Swatch(model, key, name); }
+            if (table) foreach (var (key, name) in found) { ImGui.TableNextColumn(); Swatch(model, key, T(name)); }
         }
-        if (!any) ImGui.TextColored(ImGuiColors.DalamudGrey, "没有匹配的颜色");
+        if (!any) ImGui.TextColored(ImGuiColors.DalamudGrey, T("没有匹配的颜色"));
     }
 
     private void Swatch(StyleModel model, string key, string name)
@@ -267,9 +267,9 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
         using (ImRaii.Group())
         {
             var size = new Vector2(60, 40) * ImGuiHelpers.GlobalScale; const ImGuiColorEditFlags flags = ImGuiColorEditFlags.AlphaPreviewHalf | ImGuiColorEditFlags.NoTooltip;
-            ImGui.Text("现在"); ImGui.ColorButton("##now", now, flags, size);
-            ImGui.Text("改之前"); if (ImGui.ColorButton("##before", before, flags, size) && before != now) changed = before;
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("点一下恢复成这个颜色");
+            ImGui.Text(T("现在")); ImGui.ColorButton("##now", now, flags, size);
+            ImGui.Text(T("改之前")); if (ImGui.ColorButton("##before", before, flags, size) && before != now) changed = before;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(T("点一下恢复成这个颜色"));
         }
         if (changed is not null) Changed();
         return changed;
@@ -282,7 +282,7 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     {
         ImGui.AlignTextToFramePadding(); ImGui.Text(name);
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(note is null ? key : $"{key}\n{note}");
-        ImGui.SameLine(170 * ImGuiHelpers.GlobalScale); ImGui.SetNextItemWidth(Math.Min(320 * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        ImGui.SameLine(Room(170) * ImGuiHelpers.GlobalScale); ImGui.SetNextItemWidth(Math.Min(320 * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
     }
 
     private void Sizes()
@@ -299,22 +299,22 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(key);
         }
 
-        Title("间距（横向、纵向）");
-        Two("窗口内边距", "WindowPadding", ref style.WindowPadding, 20); Two("控件内边距", "FramePadding", ref style.FramePadding, 20); Two("表格内边距", "CellPadding", ref style.CellPadding, 20);
-        Two("控件之间", "ItemSpacing", ref style.ItemSpacing, 20); Two("控件和它的文字之间", "ItemInnerSpacing", ref style.ItemInnerSpacing, 20); One("缩进", "IndentSpacing", ref style.IndentSpacing, 30);
-        Title("圆角");
-        One("窗口", "WindowRounding", ref style.WindowRounding, 12); One("子区域", "ChildRounding", ref style.ChildRounding, 12); One("按钮和输入框", "FrameRounding", ref style.FrameRounding, 12); One("弹出菜单", "PopupRounding", ref style.PopupRounding, 12);
-        One("标签页", "TabRounding", ref style.TabRounding, 12); One("滑块", "GrabRounding", ref style.GrabRounding, 12); One("滚动条", "ScrollbarRounding", ref style.ScrollbarRounding, 12);
-        Title("边框");
-        Line("窗口", "WindowBorderSize", ref style.WindowBorderSize, true); Line("子区域", "ChildBorderSize", ref style.ChildBorderSize); Line("弹出菜单", "PopupBorderSize", ref style.PopupBorderSize); Line("按钮和输入框", "FrameBorderSize", ref style.FrameBorderSize); Line("标签页", "TabBorderSize", ref style.TabBorderSize);
-        Title("滑块和滚动条");
-        One("滚动条宽度", "ScrollbarSize", ref style.ScrollbarSize, 20, 1); One("滑块最小长度", "GrabMinSize", ref style.GrabMinSize, 20, 1); One("对数滑条的零点宽度", "LogSliderDeadzone", ref style.LogSliderDeadzone, 12);
-        Title("对齐（0 靠左或靠上，1 靠右或靠下）");
-        Two("窗口标题", "WindowTitleAlign", ref style.WindowTitleAlign, 1, "%.2f"); Two("按钮文字", "ButtonTextAlign", ref style.ButtonTextAlign, 1, "%.2f", "按钮比文字大时才看得出来"); Two("列表文字", "SelectableTextAlign", ref style.SelectableTextAlign, 1, "%.2f", "列表项比文字大时才看得出来");
-        Label("窗口折叠按钮", "WindowMenuButtonPosition"); var place = (int)style.WindowMenuButtonPosition + 1;
-        if (ImGui.Combo("##WindowMenuButtonPosition", ref place, ["不显示", "在左边", "在右边"], 3)) { style.WindowMenuButtonPosition = (ImGuiDir)(place - 1); changed = true; }
-        Title("屏幕和触控");
-        Two("屏幕边缘留空", "DisplaySafeAreaPadding", ref style.DisplaySafeAreaPadding, 30, "%.0f", "看不到屏幕边缘时才需要，比如没调好缩放的电视"); Two("触控范围放大", "TouchExtraPadding", ref style.TouchExtraPadding, 10);
+        Title(T("间距（横向、纵向）"));
+        Two(T("窗口内边距"), "WindowPadding", ref style.WindowPadding, 20); Two(T("控件内边距"), "FramePadding", ref style.FramePadding, 20); Two(T("表格内边距"), "CellPadding", ref style.CellPadding, 20);
+        Two(T("控件之间"), "ItemSpacing", ref style.ItemSpacing, 20); Two(T("控件和它的文字之间"), "ItemInnerSpacing", ref style.ItemInnerSpacing, 20); One(T("缩进"), "IndentSpacing", ref style.IndentSpacing, 30);
+        Title(T("圆角"));
+        One(T("窗口"), "WindowRounding", ref style.WindowRounding, 12); One(T("子区域"), "ChildRounding", ref style.ChildRounding, 12); One(T("按钮和输入框"), "FrameRounding", ref style.FrameRounding, 12); One(T("弹出菜单"), "PopupRounding", ref style.PopupRounding, 12);
+        One(T("标签页"), "TabRounding", ref style.TabRounding, 12); One(T("滑块"), "GrabRounding", ref style.GrabRounding, 12); One(T("滚动条"), "ScrollbarRounding", ref style.ScrollbarRounding, 12);
+        Title(T("边框"));
+        Line(T("窗口"), "WindowBorderSize", ref style.WindowBorderSize, true); Line(T("子区域"), "ChildBorderSize", ref style.ChildBorderSize); Line(T("弹出菜单"), "PopupBorderSize", ref style.PopupBorderSize); Line(T("按钮和输入框"), "FrameBorderSize", ref style.FrameBorderSize); Line(T("标签页"), "TabBorderSize", ref style.TabBorderSize);
+        Title(T("滑块和滚动条"));
+        One(T("滚动条宽度"), "ScrollbarSize", ref style.ScrollbarSize, 20, 1); One(T("滑块最小长度"), "GrabMinSize", ref style.GrabMinSize, 20, 1); One(T("对数滑条的零点宽度"), "LogSliderDeadzone", ref style.LogSliderDeadzone, 12);
+        Title(T("对齐（0 靠左或靠上，1 靠右或靠下）"));
+        Two(T("窗口标题"), "WindowTitleAlign", ref style.WindowTitleAlign, 1, "%.2f"); Two(T("按钮文字"), "ButtonTextAlign", ref style.ButtonTextAlign, 1, "%.2f", T("按钮比文字大时才看得出来")); Two(T("列表文字"), "SelectableTextAlign", ref style.SelectableTextAlign, 1, "%.2f", T("列表项比文字大时才看得出来"));
+        Label(T("窗口折叠按钮"), "WindowMenuButtonPosition"); var place = (int)style.WindowMenuButtonPosition + 1;
+        if (ImGui.Combo("##WindowMenuButtonPosition", ref place, [T("不显示"), T("在左边"), T("在右边")], 3)) { style.WindowMenuButtonPosition = (ImGuiDir)(place - 1); changed = true; }
+        Title(T("屏幕和触控"));
+        Two(T("屏幕边缘留空"), "DisplaySafeAreaPadding", ref style.DisplaySafeAreaPadding, 30, "%.0f", T("看不到屏幕边缘时才需要，比如没调好缩放的电视")); Two(T("触控范围放大"), "TouchExtraPadding", ref style.TouchExtraPadding, 10);
         if (changed) Changed();
     }
 
@@ -322,13 +322,13 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     {
         // 改的是样式对象，同时写到卫月正在使用的默认值，才能马上看到效果
         var strength = style.WindowBlurStrength * 100;
-        Label("强度", "WindowBlurStrength", "0 是关闭"); if (ImGui.SliderFloat("##strength", ref strength, 0, 100, "%.0f%%")) { WindowSystem.DefaultBackgroundBlurStrength = style.WindowBlurStrength = strength / 100; Changed(); }
+        Label(T("强度"), "WindowBlurStrength", T("0 是关闭")); if (ImGui.SliderFloat("##strength", ref strength, 0, 100, "%.0f%%")) { WindowSystem.DefaultBackgroundBlurStrength = style.WindowBlurStrength = strength / 100; Changed(); }
         var old = untouched as StyleModelV1 ?? style;
-        if (Tone("叠加颜色", "WindowBlurTint", style.WindowBlurTint, old.WindowBlurTint) is { } tint) WindowSystem.DefaultBackgroundBlurTint = style.WindowBlurTint = tint;
-        if (Tone("叠加颜色，当前窗口", "WindowBlurTintActive", style.WindowBlurTintActive, old.WindowBlurTintActive) is { } active) WindowSystem.DefaultBackgroundBlurTintActive = style.WindowBlurTintActive = active;
-        if (Tone("统一明暗", "WindowBlurLuminosity", style.WindowBlurLuminosity, old.WindowBlurLuminosity) is { } light) WindowSystem.DefaultBackgroundBlurLuminosity = style.WindowBlurLuminosity = light;
+        if (Tone(T("叠加颜色"), "WindowBlurTint", style.WindowBlurTint, old.WindowBlurTint) is { } tint) WindowSystem.DefaultBackgroundBlurTint = style.WindowBlurTint = tint;
+        if (Tone(T("叠加颜色，当前窗口"), "WindowBlurTintActive", style.WindowBlurTintActive, old.WindowBlurTintActive) is { } active) WindowSystem.DefaultBackgroundBlurTintActive = style.WindowBlurTintActive = active;
+        if (Tone(T("统一明暗"), "WindowBlurLuminosity", style.WindowBlurLuminosity, old.WindowBlurLuminosity) is { } light) WindowSystem.DefaultBackgroundBlurLuminosity = style.WindowBlurLuminosity = light;
         ImGuiHelpers.ScaledDummy(6); ImGui.PushTextWrapPos(0);
-        ImGui.TextColored(ImGuiColors.DalamudGrey, "窗口后面的游戏画面会变模糊。有些插件的窗口不支持。\n“统一明暗”把背景的明暗拉向选定颜色，越不透明效果越强，背景反差太大看不清字时可以用。");
+        ImGui.TextColored(ImGuiColors.DalamudGrey, T("窗口后面的游戏画面会变模糊。有些插件的窗口不支持。\n“统一明暗”把背景的明暗拉向选定颜色，越不透明效果越强，背景反差太大看不清字时可以用。"));
         ImGui.PopTextWrapPos();
     }
 
@@ -337,15 +337,15 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     // 给每个角色指定样式，登录时自动换上。这里的修改马上生效，不用点保存。
     private static void Characters(DalamudConfiguration config)
     {
-        ImGui.TextColored(ImGuiColors.DalamudGrey, "角色登录时自动换成指定的样式。这一页改完马上生效，不用保存。");
+        Short.Wrapped(T("角色登录时自动换成指定的样式。这一页改完马上生效，不用保存。"), ImGuiColors.DalamudGrey);
         var player = Service<PlayerState>.Get();
-        if (!player.IsLoaded) ImGui.TextColored(ImGuiColors.DalamudGrey, "登录游戏后可以添加当前角色");
+        if (!player.IsLoaded) ImGui.TextColored(ImGuiColors.DalamudGrey, T("登录游戏后可以添加当前角色"));
         else using (ImRaii.Disabled(config.CharacterStyleAssignments.Any(x => x.ContentId == player.ContentId)))
-            if (ImGui.Button($"添加当前角色：{player.CharacterName}")) { config.CharacterStyleAssignments.Add(new(player.CharacterName, player.ContentId, player.HomeWorld.Value.Name.ExtractText())); config.QueueSave(); }
+            if (ImGui.Button(F($"添加当前角色：{player.CharacterName}"))) { config.CharacterStyleAssignments.Add(new(player.CharacterName, player.ContentId, player.HomeWorld.Value.Name.ExtractText())); config.QueueSave(); }
         using var area = ImRaii.Child("##characters", Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding);
         if (!area) return;
-        if (config.CharacterStyleAssignments.Count == 0) { ImGui.TextColored(ImGuiColors.DalamudGrey, "还没有指定过角色"); return; }
-        CharacterStyleAssignment? removed = null; const string last = "跟随上次选的样式", remove = "移除"; var gap = ImGui.GetStyle().ItemSpacing.X;
+        if (config.CharacterStyleAssignments.Count == 0) { ImGui.TextColored(ImGuiColors.DalamudGrey, T("还没有指定过角色")); return; }
+        CharacterStyleAssignment? removed = null; string last = T("跟随上次选的样式"), remove = T("移除"); var gap = ImGui.GetStyle().ItemSpacing.X;
         foreach (var item in config.CharacterStyleAssignments)
         {
             using var id = ImRaii.PushId(item.ContentId.ToString());
@@ -367,20 +367,20 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     private void Footer(DalamudConfiguration config, StyleModel model)
     {
         ImGui.Separator();
-        if (ImGui.Button("保存")) later = () => Save(config);
+        if (ImGui.Button(T("保存"))) later = () => Save(config);
         ImGui.SameLine();
-        if (ImGui.Button("保存并关闭")) later = () => { Save(config); window.IsOpen = false; };
+        if (ImGui.Button(T("保存并关闭"))) later = () => { Save(config); window.IsOpen = false; };
         ImGui.SameLine(); ImGui.AlignTextToFramePadding();
-        if (problem.Length > 0) ImGui.TextColored(ImGuiColors.DalamudRed, problem);
-        else if (dirty) ImGui.TextColored(ImGuiColors.DalamudOrange, "有改动还没保存");
-        else if (model.Name != config.ChosenStyle) ImGui.TextColored(ImGuiColors.DalamudOrange, "保存后开始使用这个样式");
+        string close = T("不保存，关闭"); var room = Short.Before(ImGuiHelpers.GetButtonSize(close).X);
+        if (problem.Length > 0) Short.Note(problem, ImGuiColors.DalamudRed, room);
+        else if (dirty) Short.Note(T("有改动还没保存"), ImGuiColors.DalamudOrange, room);
+        else if (model.Name != config.ChosenStyle) Short.Note(T("保存后开始使用这个样式"), ImGuiColors.DalamudOrange, room);
         else
         {
             // 皮肤开着时用户看不到这里的效果，不说清楚会以为没改成
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "编辑时 FFUI 的皮肤会暂时关掉，关闭窗口后恢复");
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("这里改的是卫月自己的样式，关掉 FFUI 的皮肤后才会用到");
+            var why = T("编辑时 FFUI 的皮肤会暂时关掉，关闭窗口后恢复"); var fit = Short.Fit(why, room); ImGui.TextColored(ImGuiColors.DalamudGrey, fit);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip((fit == why ? "" : why + "\n") + T("这里改的是卫月自己的样式，关掉 FFUI 的皮肤后才会用到"));
         }
-        const string close = "不保存，关闭";
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - ImGuiHelpers.GetButtonSize(close).X);
         if (ImGui.Button(close)) window.IsOpen = false;
     }
@@ -396,29 +396,29 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
 
     private void Dialogs(DalamudConfiguration config, StyleModel model)
     {
-        using (var modal = Modal("还没保存")) if (modal)
+        using (var modal = Modal(T("还没保存"))) if (modal)
         {
-            ImGui.Text($"“{model.Name}”改过还没保存。");
-            if (ImGui.Button("保存")) Go(() => { window.SaveStyle(); editing = null; dirty = false; });
-            ImGui.SameLine(); if (ImGui.Button("不保存")) Go(Revert);
-            ImGui.SameLine(); if (ImGui.Button("继续编辑")) { blocked = null; ImGui.CloseCurrentPopup(); }
+            ImGui.Text(F($"“{model.Name}”改过还没保存。"));
+            if (ImGui.Button(T("保存"))) Go(() => { window.SaveStyle(); editing = null; dirty = false; });
+            ImGui.SameLine(); if (ImGui.Button(T("不保存"))) Go(Revert);
+            ImGui.SameLine(); if (ImGui.Button(T("继续编辑"))) { blocked = null; ImGui.CloseCurrentPopup(); }
             void Go(Action first) { var then = blocked; blocked = null; later = () => { first(); then?.Invoke(); }; ImGui.CloseCurrentPopup(); }
         }
-        using (var modal = Modal("删除样式")) if (modal)
+        using (var modal = Modal(T("删除样式"))) if (modal)
         {
-            ImGui.Text($"删除“{model.Name}”？删掉后找不回来。");
-            if (ImGui.Button("删除")) { later = () => Delete(config, model); ImGui.CloseCurrentPopup(); }
-            ImGui.SameLine(); if (ImGui.Button("取消")) ImGui.CloseCurrentPopup();
+            ImGui.Text(F($"删除“{model.Name}”？删掉后找不回来。"));
+            if (ImGui.Button(T("删除"))) { later = () => Delete(config, model); ImGui.CloseCurrentPopup(); }
+            ImGui.SameLine(); if (ImGui.Button(T("取消"))) ImGui.CloseCurrentPopup();
         }
-        using (var modal = Modal("重命名样式")) if (modal)
+        using (var modal = Modal(T("重命名样式"))) if (modal)
         {
             if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
             ImGui.SetNextItemWidth(280 * ImGuiHelpers.GlobalScale);
             var enter = ImGui.InputText("##name", ref window.renameText, 255, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
             var name = window.renameText.Trim(); var taken = config.SavedStyles!.Any(style => style != model && style.Name == name);
-            if (taken) ImGui.TextColored(ImGuiColors.DalamudRed, "已经有同名的样式");
-            using (ImRaii.Disabled(name.Length == 0 || taken)) if ((ImGui.Button("确定") || enter) && name.Length > 0 && !taken) { Rename(config, model, name); ImGui.CloseCurrentPopup(); }
-            ImGui.SameLine(); if (ImGui.Button("取消")) ImGui.CloseCurrentPopup();
+            if (taken) ImGui.TextColored(ImGuiColors.DalamudRed, T("已经有同名的样式"));
+            using (ImRaii.Disabled(name.Length == 0 || taken)) if ((ImGui.Button(T("确定")) || enter) && name.Length > 0 && !taken) { Rename(config, model, name); ImGui.CloseCurrentPopup(); }
+            ImGui.SameLine(); if (ImGui.Button(T("取消"))) ImGui.CloseCurrentPopup();
         }
     }
 

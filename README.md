@@ -6,7 +6,9 @@
 
 国服和国际服的卫月（Dalamud API 15）都支持。安装包里有两份界面，启动时看清是哪一边的卫月，自动用对应的那份，不用选。国服在游戏里用过；国际服目前只做过离线检查。
 
-ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。插件自己的文字只有中文，国际服的卫月要在设置里把语言选成中文，否则有些字显示不出来。
+ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。
+
+插件的文字跟着卫月的界面语言走：简体中文、繁体中文、英、日、韩、德、法、西、意、挪威、俄语，换语言马上生效。译文没有请母语者校对过，发现不对可以直接提 issue。
 
 ## 安装
 
@@ -33,6 +35,7 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 | --- | --- |
 | `loader/` | 卫月直接加载的入口，只负责认出是国服还是国际服，再加载对应的那份界面 |
 | `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方都在 `Windows/Compat.cs` |
+| `plugin/lang/` | 各语言的译文。源码里直接写中文，这里按中文原文对照；改了中文，每个文件里对应的那一条也要改 |
 | `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片 |
 | `publicize/` | 生成只供编译使用的 Dalamud 引用，让编译器能检查对内部成员的调用 |
 | `uldprobe/` | 从游戏布局文件里读标准控件的尺寸和切片 |
@@ -56,7 +59,7 @@ dotnet build loader\EorzeaUi.csproj -c Release
 bash check.sh
 ```
 
-国服、国际服各跑四组检查，再用两边卫月自己的加载器各加载一次安装包，约半分钟。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
+国服、国际服各跑四组检查，再用两边卫月自己的加载器各加载一次安装包，最后换各种语言把每个窗口走一遍，看有没有缺字、切断和相叠，一共一分多钟。`preview/lang.py` 单独核对译文有没有漏。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
 
 - `check.sh`、`run-windows.ps1`：.NET SDK 和游戏 `sqpack` 的位置。
 - `preview/Preview.csproj`：DACT 源码的位置，要用到它测试里的两个渲染文件。

@@ -55,7 +55,7 @@ internal sealed class TitleMenuView(TitleScreenMenuWindow window, GameArt art)
             // 图片有问题的项目直接移除，与原版相同，否则每帧都会报错。
             if (exception is not null || ready && texture!.Width != 64 && texture.Height != 64)
             {
-                Log.Error(exception, "标题菜单项 {Name} 的图片无法使用（需要 64x64），已移除", entry.Name);
+                Log.Error(exception, T("标题菜单项 {Name} 的图片无法使用（需要 64x64），已移除"), entry.Name);
                 window.titleScreenMenu.RemoveEntry(entry); continue;
             }
             entries.Add(entry);

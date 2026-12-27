@@ -31,7 +31,7 @@ using EorzeaUi.Windows;
 
 // 用卫月自己的 PluginInstallerWindow、SettingsWindow 和 WindowSystem 跑重排后的窗口。
 // 只有插件清单和依赖游戏的服务是假的；配置是全新的内存对象，不读写用户的 dalamudConfig.json。
-internal static unsafe class CoreWork
+internal static unsafe partial class CoreWork
 {
     private sealed class Wrap(ulong id, int width, int height) : IDalamudTextureWrap
     {
@@ -125,13 +125,13 @@ internal static unsafe class CoreWork
             var length = 0; while (end != null ? begin + length < end : begin[length] != 0) length++;
             return System.Text.Encoding.UTF8.GetString(begin, length).Split("##")[0];
         }
-        void Note(string text, Vector2 at) { if (text.Length == 0) return; at += ImGui.CalcTextSize(text) / 2; texts.Add((text, at)); places.Add((text, at)); }
+        void Note(string text, Vector2 at, float wrap = 0) { if (text.Length == 0) return; if (wrap <= 0) Record(text, at); /* 会换行的不算放不下 */ at += ImGui.CalcTextSize(text) / 2; texts.Add((text, at)); places.Add((text, at)); }
         var hooks = new Work.Direct(); AddFn? add = null; ShortFn? brief = null; TextFn? plain = null; WrapFn? wrapped = null; ClipFn? clipped = null;
-        add = hooks.Hook<AddFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_FontPtr"), (list, font, size, at, color, begin, end, wrap, clip) => { Note(Read(begin, end), at); add!(list, font, size, at, color, begin, end, wrap, clip); });
+        add = hooks.Hook<AddFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_FontPtr"), (list, font, size, at, color, begin, end, wrap, clip) => { Note(Read(begin, end), at, wrap); add!(list, font, size, at, color, begin, end, wrap, clip); });
         brief = hooks.Hook<ShortFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_Vec2"), (list, at, color, begin, end) => { Note(Read(begin, end), at); brief!(list, at, color, begin, end); });
         plain = hooks.Hook<TextFn>(CimguiTargets.Resolve(cimgui, "igRenderText"), (at, begin, end, hide) => { Note(Read(begin, end), at); plain!(at, begin, end, hide); });
-        wrapped = hooks.Hook<WrapFn>(CimguiTargets.Resolve(cimgui, "igRenderTextWrapped"), (at, begin, end, wrap) => { Note(Read(begin, end), at); wrapped!(at, begin, end, wrap); });
-        clipped = hooks.Hook<ClipFn>(CimguiTargets.Resolve(cimgui, "igRenderTextClippedEx"), (list, min, max, begin, end, size, align, clip) => { texts.Add((Read(begin, end), (*min + *max) / 2)); { var text = Read(begin, end); var wide = size != null ? *size : ImGui.CalcTextSize(text); places.Add((text, *min + Vector2.Max(Vector2.Zero, *max - *min - wide) * (align != null ? *align : Vector2.Zero) + wide / 2)); } clipped!(list, min, max, begin, end, size, align, clip); });
+        wrapped = hooks.Hook<WrapFn>(CimguiTargets.Resolve(cimgui, "igRenderTextWrapped"), (at, begin, end, wrap) => { Note(Read(begin, end), at, wrap); wrapped!(at, begin, end, wrap); });
+        clipped = hooks.Hook<ClipFn>(CimguiTargets.Resolve(cimgui, "igRenderTextClippedEx"), (list, min, max, begin, end, size, align, clip) => { Record(Read(begin, end), *min + new Vector2(align != null ? Math.Max(0, (max->X - min->X - (size != null ? size->X : ImGui.CalcTextSize(Read(begin, end)).X)) * align->X) : 0, align != null ? Math.Max(0, (max->Y - min->Y - (size != null ? size->Y : 16)) * align->Y) : 0), *max); texts.Add((Read(begin, end), (*min + *max) / 2)); { var text = Read(begin, end); var wide = size != null ? *size : ImGui.CalcTextSize(text); places.Add((text, *min + Vector2.Max(Vector2.Zero, *max - *min - wide) * (align != null ? *align : Vector2.Zero) + wide / 2)); } clipped!(list, min, max, begin, end, size, align, clip); });
     }
     private static nint clip = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8("");
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -173,24 +173,26 @@ internal static unsafe class CoreWork
         var assets = Path.Combine(Program.Home, "dalamudAssets", "dev", "UIRes");
         // 绑定层只有 InputTextEx 用 DllImport，离线时会另外载入卫月目录里的那份 cimgui，没有上下文就崩溃；指回正在用的这一份。
         System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(ImGui).Assembly, (name, _, _) => name.StartsWith("cimgui", StringComparison.OrdinalIgnoreCase) ? cimgui : 0);
-        ImGui.CreateContext(); Watch(cimgui);
+        ImGui.CreateContext(); Watch(cimgui); Listen(cimgui);
         io = ImGui.GetIO();
         // 测试用自己的剪贴板：几组同时跑会互相覆盖，也不该冲掉用户正在复制的东西
         io.Handle->SetClipboardTextFn = (delegate* unmanaged[Cdecl]<void*, byte*, void>)&SetClip; io.Handle->GetClipboardTextFn = (delegate* unmanaged[Cdecl]<void*, byte*>)&GetClip;
         io.IniFilename = null; io.LogFilename = null; io.DisplaySize = new(1180, 800); io.DeltaTime = 1f / 60;
         ushort* ranges = stackalloc ushort[] { 0x20, 0x024f, 0x2000, 0x30ff, 0x4e00, 0x9fff, 0xff00, 0xffef, 0 };
         ushort* icons = stackalloc ushort[] { 0xe000, 0xf8ff, 0 };
+        ushort* more = stackalloc ushort[] { 0x20, 0x052f, 0x1100, 0x11ff, 0x2000, 0x318f, 0x4e00, 0x9fff, 0xac00, 0xd7a3, 0xff00, 0xffef, 0 }; // 其他语言还要西里尔字母和谚文
+        Lang.Use(LangCode); if (LangCode != "zh") Noto(assets, 16, more); else
         io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 16, default, ranges);
         var iconFont = io.Fonts.AddFontFromFileTTF(Path.Combine(assets, "FontAwesome710FreeSolid.otf"), 16, default, icons);
         // 标题菜单的字体在卫月里只含菜单项用到的字，这里照做
         var letters = TitleNames.Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
         fixed (ushort* some = letters) { titleFont = io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); }
         // 搜索框的大字体在游戏里字是全的，这里只放测试会打的字，省得每次都烘焙两万个字
-        var typed = ("搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
-        fixed (ushort* some = typed) { largeFont = io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); io.Fonts.Build(); }
+        var typed = (T("搜索插件、设置或命令") + "搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
+        fixed (ushort* some = typed) { largeFont = LangCode != "zh" ? Noto(assets, 24, some) : io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); io.Fonts.Build(); }
+        var game = new Lumina.GameData(sqpack); if (LangCode != "zh") foreach (var font in new[] { io.Fonts.Fonts[0], largeFont }) Widen(font, game);
         raster = new(io.Fonts); Pages(io.Fonts, raster);
-
-        var game = new Lumina.GameData(sqpack); var ids = new Dictionary<string, ImTextureID>(); var next = 3000ul;
+        var ids = new Dictionary<string, ImTextureID>(); var next = 3000ul;
         Wrap Texture(string path)
         {
             var file = game.GetFile<Lumina.Data.Files.TexFile>(path) ?? throw new FileNotFoundException(path);
@@ -233,7 +235,8 @@ internal static unsafe class CoreWork
         // 分开跑时每一组各用一个进程，几组可以同时进行
         if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
-        if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
+        if (only is "words") { system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide); Words(ui, hooks, box, panel, guide, core, game, style); }
+        if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个；界面断言 {asserts} 次"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
         guide.IsOpen = true; Idle(6); Shot("说明"); Tap("知道了"); Console.WriteLine($"说明点“知道了”: 打开={guide.IsOpen}，记为看过={options.GuideSeen}，保存 {saved} 次");
         guide.IsOpen = true; Idle(6); Tap("试一试"); Idle(12); Console.WriteLine($"说明点“试一试”: 说明={guide.IsOpen}，搜索框={box.IsOpen}，保存 {saved} 次"); Press(ImGuiKey.Escape); Idle(12);
@@ -1051,7 +1054,7 @@ internal static unsafe class CoreWork
         var nothing = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(64);
         FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Addresses.Instance.Value = nothing;
         FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState.Addresses.Instance.Value = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(16384);
-        CheapLoc.Loc.Setup(File.ReadAllText(Path.Combine(assets, "loc", "dalamud", "dalamud_zh.json")), typeof(DalamudConfiguration).Assembly);
+        if (LangCode == "en") CheapLoc.Loc.SetupWithFallbacks(typeof(DalamudConfiguration).Assembly); else CheapLoc.Loc.Setup(File.ReadAllText(Path.Combine(assets, "loc", "dalamud", $"dalamud_{LangCode}.json")), typeof(DalamudConfiguration).Assembly);
         Service<ServiceContainer>.Provide(new ServiceContainer());
         var config = new DalamudConfiguration { DoPluginTest = true }; config.SetDefaults(); config.DtrOrder = []; config.DtrIgnore = [];
         config.EnablePluginUISoundEffects = false; config.IsFocusManagementEnabled = false; config.ReduceMotions = true; config.EnablePluginUiAdditionalOptions = false;
@@ -1158,9 +1161,9 @@ internal static unsafe class CoreWork
 #endif
         var words = new Localization(Path.Combine(assets, "loc", "dalamud"), "dalamud_"); 
 #if GLOBAL
-        Set(words, "DalamudLanguageCultureInfo", Localization.GetCultureInfoFromLangCode("zh"));
+        Set(words, "DalamudLanguageCultureInfo", Localization.GetCultureInfoFromLangCode(LangCode));
 #else
-        Set(words, "CurrentLanguageCode", "zh");
+        Set(words, "CurrentLanguageCode", LangCode);
 #endif
         Service<Localization>.Provide(words);
         Service<Dalamud.Console.ConsoleManager>.Provide(new Dalamud.Console.ConsoleManager());

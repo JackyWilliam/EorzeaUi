@@ -26,6 +26,7 @@ internal sealed class SearchBox : Window
     private const float BoxWidth = 640, BarHeight = 60, ListHeight = 412, RowHeight = 40, HeadHeight = 30, NoticeHeight = 34, Edge = 8, Round = 14;
     private const ImGuiWindowFlags Look = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse |
         ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoDocking;
+    private static string Head(int group) => T(Groups[group]);
     private static readonly string[] Groups = ["DACT", "卫月", "插件", "DACT 设置", "卫月设置", "聊天命令"];
 
     // Get 和 Set 有值的是开关，选中后直接切换，不离开搜索框。Set 返回是否真的切换成功。
@@ -103,17 +104,17 @@ internal sealed class SearchBox : Window
         {
             // 没输入时列出最近用过的和常用的页面
             var used = recent.Select(key => index.Find(item => item.Entry.Key == key).Entry).Where(entry => entry is not null).Take(5).ToList();
-            Add("最近用过", used);
-            foreach (var group in index.Select(item => item.Entry).Where(entry => entry.Group <= 1 && !used.Contains(entry)).GroupBy(entry => entry.Group).OrderBy(group => group.Key)) Add(Groups[group.Key], group);
+            Add(T("最近用过"), used);
+            foreach (var group in index.Select(item => item.Entry).Where(entry => entry.Group <= 1 && !used.Contains(entry)).GroupBy(entry => entry.Group).OrderBy(group => group.Key)) Add(Head(group.Key), group);
             return;
         }
-        if (Typed(text) is { } typed) Add(Groups[5], [typed]);
+        if (Typed(text) is { } typed) Add(Head(5), [typed]);
         var found = index.Select(item => (item.Entry, Score: Score(item.Entry, item.Matcher.Score(text)))).Where(item => item.Score > 0).OrderByDescending(item => item.Score).ToList();
         // 最像的那一组放最前，这样直接按回车打开的就是最像的那一条
         foreach (var group in found.Where(item => item.Score >= Matcher.Strong).Take(40).GroupBy(item => item.Entry.Group).OrderByDescending(group => MathF.Ceiling(group.First().Score)).ThenBy(group => group.Key))
-            Add(Groups[group.Key], group.Select(item => item.Entry));
+            Add(Head(group.Key), group.Select(item => item.Entry));
         // 只在说明里碰巧提到的放在最后，不混进上面的结果
-        Add("其他相关", found.Where(item => item.Score < Matcher.Strong).Take(12).Select(item => item.Entry));
+        Add(T("其他相关"), found.Where(item => item.Score < Matcher.Strong).Take(12).Select(item => item.Entry));
     }
 
     // 最近用过的往前排一点，但盖不过名称完全相同的
@@ -124,7 +125,7 @@ internal sealed class SearchBox : Window
     private static Entry? Typed(string text)
     {
         var gap = text.IndexOf(' '); var commands = Service<CommandManager>.Get();
-        return text[0] == '/' && gap > 0 && commands.Commands.ContainsKey(text[..gap]) ? new(5, text, "执行这条命令", "", () => commands.ProcessCommand(text)) : null;
+        return text[0] == '/' && gap > 0 && commands.Commands.ContainsKey(text[..gap]) ? new(5, text, T("执行这条命令"), "", () => commands.ProcessCommand(text)) : null;
     }
 
     // 只记在设置文件里，下次打开时才影响排序，免得切换开关后列表当场变样
@@ -141,7 +142,7 @@ internal sealed class SearchBox : Window
     {
         var done = entry.Set!(!entry.Get!()); var row = selected;
         Gather(); Find(query); selected = results.FindIndex(item => item.Key == entry.Key) is >= 0 and var same ? same : row; scroll = -1;
-        if (!done) notice = $"“{entry.Title}”没有切换成功，DACT 的解析器可能没在运行";
+        if (!done) notice = F($"“{entry.Title}”没有切换成功，DACT 的解析器可能没在运行");
     }
 
     private void Gather() => index = [.. Collect().Select(entry => (entry, new Matcher(entry.Title, entry.Keywords, $"{entry.Where} {entry.Notes}")))];
@@ -175,14 +176,14 @@ internal sealed class SearchBox : Window
             ("运行状态", "查看解析和扩展是否正常", "status", "状态 排查", false),
             ("清空当前战斗", "重新开始统计，已保存的记录不受影响", "clear", "重置 clear", false),
             ("精简模式", "切换：只保留战斗统计", "simple", "simple", true),
-        }.Where(x => !x.Shared || shared.Count == 0).Select(x => new Entry(0, x.Title, x.Where, "dact act " + x.Keywords, () => commands.ProcessCommand($"{command} {x.Verb}"), Owner: owner))
-            .Concat(shared.Select(x => new Entry(x.Group == 1 ? 0 : 3, x.Title, x.Group == 1 ? "DACT 页面" : x.Where, "dact act " + x.Keywords,
+        }.Where(x => !x.Shared || shared.Count == 0).Select(x => new Entry(0, T(x.Title), T(x.Where), $"dact act {x.Title} {x.Keywords}", () => commands.ProcessCommand($"{command} {x.Verb}"), Owner: owner))
+            .Concat(shared.Select(x => new Entry(x.Group == 1 ? 0 : 3, x.Title, x.Group == 1 ? T("DACT 页面") : x.Where, "dact act " + x.Keywords,
                 () => dact.Open(x.Id), x.On is { } on ? () => on : null, x.On is null ? null : value => dact.Set(x.Id, value), Owner: owner)));
     }
 
     private IEnumerable<Entry> Pages(DalamudInterface ui)
     {
-        Entry Page(string title, string where, string keywords, Action open, FontAwesomeIcon icon = FontAwesomeIcon.Cog) => new(1, title, where, keywords, open, Icon: icon);
+        Entry Page(string title, string where, string keywords, Action open, FontAwesomeIcon icon = FontAwesomeIcon.Cog) => new(1, T(title), T(where), keywords, open, Icon: icon);
         yield return Page("所有插件", "插件安装器", "安装 下载 plugin installer", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.AllPlugins), FontAwesomeIcon.BoxOpen);
         yield return Page("已安装插件", "插件安装器", "管理 停用 删除 installed", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins), FontAwesomeIcon.Check);
         yield return Page("可更新插件", "插件安装器", "更新 update", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.UpdateablePlugins), FontAwesomeIcon.Download);
@@ -202,10 +203,10 @@ internal sealed class SearchBox : Window
         foreach (var plugin in manager.InstalledPlugins.OrderBy(plugin => plugin.Name, StringComparer.CurrentCulture))
         {
             var keywords = plugin.InternalName; var notes = plugin.Manifest.Punchline ?? ""; var builder = plugin.IsLoaded ? plugin.DalamudInterface?.LocalUiBuilder : null;
-            if (builder?.HasMainUi == true) yield return new(2, plugin.Name, "打开插件", keywords, builder.OpenMain, Owner: plugin, Notes: notes);
-            if (builder?.HasConfigUi == true) yield return new(2, plugin.Name + " 设置", "打开插件设置", keywords + " config", builder.OpenConfig, Owner: plugin, Notes: notes);
+            if (builder?.HasMainUi == true) yield return new(2, plugin.Name, T("打开插件"), keywords, builder.OpenMain, Owner: plugin, Notes: notes);
+            if (builder?.HasConfigUi == true) yield return new(2, F($"{plugin.Name} 设置"), T("打开插件设置"), keywords + " config", builder.OpenConfig, Owner: plugin, Notes: notes);
             // 没有窗口可开的，去安装器里看它的详情
-            if (builder is not { HasMainUi: true } and not { HasConfigUi: true }) yield return new(2, plugin.Name, plugin.IsLoaded ? "在安装器中查看" : "未启用，在安装器中查看", keywords, () => Show(ui, plugin), Owner: plugin, Notes: notes);
+            if (builder is not { HasMainUi: true } and not { HasConfigUi: true }) yield return new(2, plugin.Name, plugin.IsLoaded ? T("在安装器中查看") : T("未启用，在安装器中查看"), keywords, () => Show(ui, plugin), Owner: plugin, Notes: notes);
         }
     }
 
@@ -216,13 +217,13 @@ internal sealed class SearchBox : Window
 
     private static IEnumerable<Entry> Settings(DalamudInterface ui)
     {
-        foreach (var (title, kind, where, keywords) in Compat.Unlisted) if (ui.settingsWindow.tabs.Any(tab => tab.Kind == kind)) yield return new(4, title, where, keywords, () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(kind); });
+        foreach (var (title, kind, part, keywords) in Compat.Unlisted) if (ui.settingsWindow.tabs.FirstOrDefault(tab => tab.Kind == kind) is { } page) yield return new(4, T(title), F($"卫月设置 · {Compat.ShortName(page)}") + (part.Length == 0 ? "" : " · " + T(part)), keywords, () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(kind); });
         foreach (var tab in ui.settingsWindow.tabs) foreach (var entry in tab.Entries)
         {
             var name = string.IsNullOrEmpty(entry.Name.Key) ? "" : entry.Name.ToString();
             if (name.Length == 0 || !entry.IsVisible) continue;
             void Open() { ui.settingsWindow.SetSearchText(name); ui.OpenSettings(); }
-            var where = $"卫月设置 · {Compat.ShortName(tab)}";
+            var where = F($"卫月设置 · {Compat.ShortName(tab)}");
             // 停靠保存后还要改 ImGui 的开关；带校验、警告或自定义画面的也需要看到说明。这些都跳到设置窗口里改。
             if (entry is not SettingsEntry<bool> { CustomDraw: null, CheckValidity: null, CheckWarning: null, enabled: null } simple || entry.Name.Key == "DalamudSettingToggleDocking") { yield return new(4, name, where, "", Open, Notes: (entry as SettingsEntry<bool>)?.Description.ToString() ?? ""); continue; }
             var config = Service<DalamudConfiguration>.Get();
@@ -239,7 +240,7 @@ internal sealed class SearchBox : Window
         var owners = manager.InstalledPlugins.GroupBy(plugin => plugin.InternalName).ToDictionary(group => group.Key, group => group.First());
         foreach (var (command, info) in commands.Commands.Where(pair => pair.Value.ShowInHelp).OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var plugin = commands.GetHandlerAssemblyName(command, info) is { } name ? owners.GetValueOrDefault(name) : null; var owner = plugin?.Name ?? "卫月";
+            var plugin = commands.GetHandlerAssemblyName(command, info) is { } name ? owners.GetValueOrDefault(name) : null; var owner = plugin?.Name ?? T("卫月");
             var help = info.HelpMessage.ReplaceLineEndings(" ");
             yield return new(5, command, help.Length == 0 ? owner : $"{owner} · {help}", "", () => commands.ProcessCommand(command), Owner: plugin);
         }
@@ -320,7 +321,7 @@ internal sealed class SearchBox : Window
         using var room = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, MathF.Floor((BarHeight * s - ImGui.GetFontSize()) * .5f))).Push(ImGuiStyleVar.FrameBorderSize, 0);
         ImGui.SetCursorPos(new Vector2(58 * s, 0)); ImGui.SetNextItemWidth((BoxWidth - 58 - 20) * s);
         var asked = focus; if (focus) { ImGui.SetKeyboardFocusHere(); focus = false; }
-        var changed = ImGui.InputTextWithHint("##query", "搜索插件、设置或命令", ref query, 80, closing ? ImGuiInputTextFlags.ReadOnly : ImGuiInputTextFlags.None);
+        var changed = ImGui.InputTextWithHint("##query", T("搜索插件、设置或命令"), ref query, 80, closing ? ImGuiInputTextFlags.ReadOnly : ImGuiInputTextFlags.None);
         // 空着按回车、点到列表空白处，ImGui 都会让输入框失去焦点。这个窗口只有一个地方能打字，马上还给它。
         // 焦点要下一帧才到，刚要过的这一帧不能再要，否则会把用户刚打的字全选中
         if (!closing && !asked && !ImGui.IsItemActive() && !ImGui.IsMouseDown(ImGuiMouseButton.Left) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)) focus = true;
@@ -338,7 +339,7 @@ internal sealed class SearchBox : Window
         if (notice.Length > 0) outer.AddText(at + new Vector2(22 * s, top + high + 4 * s), ImGui.GetColorU32(ImGuiColors.DalamudRed), notice);
         if (results.Count == 0)
         {
-            const string nothing = "没有找到相关的插件、设置或命令"; var size = ImGui.CalcTextSize(nothing);
+            string nothing = T("没有找到相关的插件、设置或命令"); var size = ImGui.CalcTextSize(nothing);
             outer.AddText(at + new Vector2(MathF.Round((BoxWidth * s - size.X) * .5f), MathF.Round(top + (high - size.Y) * .5f)), ImGui.GetColorU32(ImGuiColors.DalamudGrey), nothing);
             return chosen;
         }

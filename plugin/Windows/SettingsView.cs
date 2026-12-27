@@ -38,15 +38,22 @@ internal sealed class SettingsView(SettingsWindow window, Nav side, QuickSearch 
                 if (!pressed) continue;
                 Select(tab); own = false; window.searchInput = string.Empty; quick.StopRecording();
             }
-            if (nav) { ImGui.Separator(); if (side.Item("快捷搜索", !searching && own)) ShowSearchPage(); }
+            if (nav) { ImGui.Separator(); if (side.Item(T("快捷搜索"), !searching && own)) ShowSearchPage(); }
         }
         ImGui.SameLine();
         using (ImRaii.Group())
         {
             ImGui.SetNextItemWidth(-1);
-            ImGui.InputTextWithHint("##search", "搜索所有设置", ref window.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
-            using var content = ImRaii.Child("##content" + (searching ? "search" : own ? "own" : active!.Title), new Vector2(0, -footer), true, ImGuiWindowFlags.AlwaysUseWindowPadding);
-            if (content) { if (searching) Results(); else if (own) quick.Page(); else active!.Draw(); }
+            ImGui.InputTextWithHint("##search", T("搜索所有设置"), ref window.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
+            // 设置项由卫月自己画，有的语言一行放不下，要能横着滚过去才点得到。
+            // 能横滚的地方，说明文字会按最宽的那一行来换行，得指明还是照看得见的宽度换。留 2 像素，免得取整多出一点也冒出滚动条
+            using var content = ImRaii.Child("##content" + (searching ? "search" : own ? "own" : active!.Title), new Vector2(0, -footer), true, ImGuiWindowFlags.AlwaysUseWindowPadding | ImGuiWindowFlags.HorizontalScrollbar);
+            if (content)
+            {
+                ImGui.PushTextWrapPos(ImGui.GetWindowContentRegionMax().X - 2);
+                if (searching) Results(); else if (own) quick.Page(); else active!.Draw();
+                ImGui.PopTextWrapPos();
+            }
         }
         if (!searching && !own) active!.PostDraw();
         Footer(own && !searching);
@@ -73,12 +80,12 @@ internal sealed class SettingsView(SettingsWindow window, Nav side, QuickSearch 
             ImGuiHelpers.ScaledDummy(8);
         }
         // 我们自己的那一页不在原窗口的清单里，单独比对
-        if (new[] { "快捷搜索", "快捷键", "键位", "按键", "hotkey", "DACT" }.Any(word => word.Contains(window.searchInput.Trim(), StringComparison.OrdinalIgnoreCase)))
+        if (new[] { T("快捷搜索"), T("快捷键"), "键位", "按键", "hotkey", "DACT" }.Any(word => word.Contains(window.searchInput.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
             any = true;
-            ImGui.TextColored(ImGuiColors.DalamudOrange, "快捷搜索"); ImGui.Separator(); quick.Keys(); ImGuiHelpers.ScaledDummy(8);
+            ImGui.TextColored(ImGuiColors.DalamudOrange, T("快捷搜索")); ImGui.Separator(); quick.Keys(); ImGuiHelpers.ScaledDummy(8);
         }
-        if (!any) ImGui.TextColored(ImGuiColors.DalamudGrey, "没有匹配的设置");
+        if (!any) ImGui.TextColored(ImGuiColors.DalamudGrey, T("没有匹配的设置"));
     }
 
     private void Footer(bool instant)
@@ -87,14 +94,14 @@ internal sealed class SettingsView(SettingsWindow window, Nav side, QuickSearch 
         var invalid = window.tabs.Any(tab => tab.Entries.Any(entry => !entry.IsValid));
         using (ImRaii.Disabled(invalid))
         {
-            if (ImGui.Button("保存")) window.Save();
+            if (ImGui.Button(T("保存"))) window.Save();
             ImGui.SameLine();
-            if (ImGui.Button("保存并关闭")) { window.Save(); window.IsOpen = false; }
+            if (ImGui.Button(T("保存并关闭"))) { window.Save(); window.IsOpen = false; }
         }
         ImGui.SameLine(); ImGui.AlignTextToFramePadding();
-        if (invalid) ImGui.TextColored(ImGuiColors.DalamudRed, "有设置填写有误，改正后才能保存");
-        else ImGui.TextColored(ImGuiColors.DalamudGrey, instant ? "这一页改完马上生效" : "改完记得保存");
-        const string close = "不保存，关闭";
+        string close = T("不保存，关闭"); var room = Short.Before(ImGuiHelpers.GetButtonSize(close).X);
+        if (invalid) Short.Note(T("有设置填写有误，改正后才能保存"), ImGuiColors.DalamudRed, room);
+        else Short.Note(instant ? T("这一页改完马上生效") : T("改完记得保存"), ImGuiColors.DalamudGrey, room);
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - ImGuiHelpers.GetButtonSize(close).X);
         if (ImGui.Button(close)) window.IsOpen = false;
     }

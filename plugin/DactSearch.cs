@@ -23,6 +23,6 @@ internal sealed class DactSearch(IDalamudPluginInterface plugin)
     private static T Call<T>(Func<T> call, T otherwise)
     {
         try { return call(); }
-        catch (Exception exception) { Log.Error(exception, "DACT 的搜索接口出错"); return otherwise; }
+        catch (Exception exception) { Log.Error(exception, Lang.T("DACT 的搜索接口出错")); return otherwise; }
     }
 }

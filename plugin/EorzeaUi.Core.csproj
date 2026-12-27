@@ -18,6 +18,9 @@
   <ItemGroup>
     <!-- 汉字读音表，快捷搜索认拼音用 -->
     <EmbeddedResource Include="pinyin.txt" LogicalName="pinyin.txt" />
+    <!-- 各语言的界面文字 -->
+    <EmbeddedResource Include="lang\*.json" LogicalName="lang.%(Filename).json" />
+    <Using Include="EorzeaUi.Lang" Static="true" />
   </ItemGroup>
   <!-- 编译时换成内部成员可见的 Dalamud 引用（由 publicize 生成，不进安装包）；运行时仍是 Dalamud 自己的程序集。 -->
   <Target Name="UseInternalReference" AfterTargets="ResolveAssemblyReferences">

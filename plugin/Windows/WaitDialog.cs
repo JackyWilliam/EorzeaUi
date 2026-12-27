@@ -43,7 +43,7 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
         {
             // 原版在画遮罩时顺便改这个值，别处还会读它，所以照旧更新
             if (loading) window.loadingIndicatorKind = Kind.Manager; else if (profiles) window.loadingIndicatorKind = Kind.ProfilesLoading;
-            if (!working) { since = now; about = several ? "" : target ?? ""; latest = "请稍候……"; batch = window.loadingIndicatorKind == Kind.UpdatingAll && !several ? Batch() : []; }
+            if (!working) { since = now; about = several ? "" : target ?? ""; latest = T("请稍候……"); batch = window.loadingIndicatorKind == Kind.UpdatingAll && !several ? Batch() : []; }
             Describe(window.loadingIndicatorKind);
         }
         else several = false;
@@ -79,27 +79,27 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
         count = null; detail = about.Length > 0 ? about : moving;
         switch (kind)
         {
-            case Kind.EnablingSingle: title = "正在启用插件"; break;
-            case Kind.DisablingSingle: title = "正在停用插件"; break;
-            case Kind.UpdatingSingle: title = "正在更新插件"; break;
-            case Kind.Installing: title = "正在安装插件"; break;
+            case Kind.EnablingSingle: title = T("正在启用插件"); break;
+            case Kind.DisablingSingle: title = T("正在停用插件"); break;
+            case Kind.UpdatingSingle: title = T("正在更新插件"); break;
+            case Kind.Installing: title = T("正在安装插件"); break;
             case Kind.UpdatingAll:
-                title = "正在更新插件"; detail = moving;
+                title = T("正在更新插件"); detail = moving;
                 // 卫月没有把进度传出来，按已经换成新版本的插件来数
                 var done = batch.Count(update => Manager.InstalledPlugins.Any(x => x.EffectiveWorkingPluginId == update.InstalledPlugin.EffectiveWorkingPluginId && x.EffectiveVersion == update.EffectiveVersion));
                 if (batch.Count > 1) count = (done, batch.Count); else if (batch.Count == 1) detail = batch[0].InstalledPlugin.Name;
                 break;
-            case Kind.ProfilesLoading: title = "正在应用插件合集"; detail = moving; break;
+            case Kind.ProfilesLoading: title = T("正在应用插件合集"); detail = moving; break;
             case Kind.Manager when !Manager.PluginsReady && Manager.ReposReady:
-                title = "正在加载已安装的插件"; detail = moving;
+                title = T("正在加载已安装的插件"); detail = moving;
                 count = Count(Manager.InstalledPlugins, x => x.State is PluginState.Loaded or PluginState.LoadError or PluginState.Loading, x => x.State == PluginState.Loading);
                 break;
             case Kind.Manager when Manager.PluginsReady && !Manager.ReposReady:
-                title = "正在加载插件仓库"; detail = "";
+                title = T("正在加载插件仓库"); detail = "";
                 count = Count(Manager.Repos, x => x.IsEnabled, x => x.IsEnabled && x.State is not (PluginRepositoryState.Success or PluginRepositoryState.Fail));
                 break;
-            case Kind.Manager: title = "正在加载插件和仓库"; detail = ""; break;
-            default: title = "请稍候"; break;
+            case Kind.Manager: title = T("正在加载插件和仓库"); detail = ""; break;
+            default: title = T("请稍候"); break;
         }
 
         static (int, int)? Count<T>(IEnumerable<T> items, Func<T, bool> counted, Func<T, bool> pending)
@@ -114,9 +114,9 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
         var s = GameArt.Scale; var line = ImGui.GetTextLineHeight(); var gap = 9 * s; var pad = 22 * s; var bar = 14 * s;
         // 原版在加载超过 30 秒时给出安全模式的出路，要保留
         var stuck = !Manager.PluginsReady && DateTime.Now - window.timeLoaded > TimeSpan.FromSeconds(30);
-        const string warning = "有插件一直没有加载完，安装器打不开。\n可以用安全模式重启游戏，再删除那个插件。";
+        string warning = T("有插件一直没有加载完，安装器打不开。\n可以用安全模式重启游戏，再删除那个插件。");
         var note = stuck ? ImGui.CalcTextSize(warning) : default;
-        var size = new Vector2(Math.Max(Width * s, note.X + pad * 2), pad * 2 + line + gap * 1.5f + bar + (detail.Length > 0 ? line + gap : 0) + (count is null ? 0 : line + gap) + (stuck ? note.Y + ImGui.GetFrameHeight() + gap * 3 : 0));
+        var size = new Vector2(Math.Max(Math.Max(Width * s, ImGui.CalcTextSize(title).X + pad * 2), note.X + pad * 2), pad * 2 + line + gap * 1.5f + bar + (detail.Length > 0 ? line + gap : 0) + (count is null ? 0 : line + gap) + (stuck ? note.Y + ImGui.GetFrameHeight() + gap * 3 : 0));
         Vector2 min = center - size * .5f, max = min + size; min = new(MathF.Round(min.X), MathF.Round(min.Y));
         var draw = ImGui.GetWindowDrawList(); var ink = ImGui.GetColorU32(ImGuiCol.Text); var soft = ImGui.GetColorU32(ImGuiColors.DalamudGrey3);
         if (art.Skinned) art.Sheet(draw, GameArt.Paper.Window, min, max, 1);
@@ -148,7 +148,7 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
         if (!stuck) return;
         y += gap * 1.5f;
         foreach (var text in warning.Split('\n')) { Centered(text, ImGui.GetColorU32(ImGuiColors.ErrorForeground)); y += ImGui.GetStyle().ItemSpacing.Y * .5f; }
-        const string restart = "以安全模式重启"; var button = ImGuiHelpers.GetButtonSize(restart);
+        string restart = T("以安全模式重启"); var button = ImGuiHelpers.GetButtonSize(restart);
         ImGui.SetCursorScreenPos(new(center.X - button.X * .5f, y + gap));
         if (!ImGui.Button(restart)) return;
         var config = Service<DalamudConfiguration>.Get(); config.PluginSafeMode = true; config.ForceSave();

@@ -104,8 +104,8 @@ internal static class Compat
     public static IEnumerable<IGrouping<string, T>> SortRepos<T>(IEnumerable<IGrouping<string, T>> groups)
         => groups.OrderBy(x => x.Key == InstallerView.DevRepo ? 0 : x.Key == DefaultRepo ? 1 : 2).ThenBy(x => InstallerView.RepoName(x.Key), StringComparer.OrdinalIgnoreCase);
 
-    // 国际服的中文翻译漏了“收藏”这一项
-    public static string CategoryName(PluginCategoryManager.CategoryKind kind, string name) => kind == PluginCategoryManager.CategoryKind.FavoritePlugins ? "收藏" : name;
+    // 国际服只有少数几种语言翻译了“收藏”这一项
+    public static string CategoryName(PluginCategoryManager.CategoryKind kind, string name) => kind == PluginCategoryManager.CategoryKind.FavoritePlugins ? T("收藏") : name;
     public static bool Seen(PluginInstallerWindow window, string name) => window.WasPluginSeen(name);
     public static bool Incompatible(PluginInstallerWindow window, RemotePluginManifest manifest) => window.IsAvailableManifestIncompatible(manifest);
     public static bool Outdated(PluginInstallerWindow window, RemotePluginManifest manifest) => window.IsAvailableManifestOutdated(manifest, Manager.UseTesting(manifest));
@@ -120,11 +120,9 @@ internal static class Compat
 
     public static WindowHost Host(WindowSystem system, IWindow window) => system.windowHosts.First(x => x.Window == window);
 
-    // 国际服不记语言代号，只留下对应的区域信息；繁体在它那里叫 tw
-    public static string? Language(Localization own) => own.DalamudLanguageCultureInfo switch
-    {
-        { Name: "" } => "en", { Name: "zh-Hans" } => "zh", { Name: "zh-Hant" } => "tw", CultureInfo other => other.TwoLetterISOLanguageName,
-    };
+    // 国际服不记语言代号，只留下对应的区域信息。用卫月自己的换算反查，免得区域的缩写和它的代号对不上（繁体叫 tw，挪威语叫 no）
+    public static string? Language(Localization own) => own.DalamudLanguageCultureInfo is not { } now ? null
+        : Localization.ApplicableLangCodes.FirstOrDefault(code => Localization.GetCultureInfoFromLangCode(code).Equals(now)) ?? "en";
 
     // 国际服的样式没有复制方法，存成分享码再读回来，就是一份互不影响的副本
     public static StyleModel Copy(StyleModel model) => StyleModel.Deserialize(model.Serialize())!;
@@ -136,19 +134,20 @@ internal static class Compat
     public static void RefreshTitleFont(TitleScreenMenuWindow window) { }
     public static void TitleCursor(TitleScreenMenuWindow window, bool hovered) => Service<InterfaceManager>.Get().OverrideGameCursor = !hovered;
 
-    public static string ShortName(SettingsTab tab) => tab.Kind switch
+    // 只有中文起了短名称，其他语言用卫月自己的
+    public static string ShortName(SettingsTab tab) => Code != "zh" ? tab.Title : tab.Kind switch
     {
         SettingsOpenKind.General => "常规", SettingsOpenKind.LookAndFeel => "外观", SettingsOpenKind.AutoUpdates => "更新", SettingsOpenKind.ServerInfoBar => "信息栏",
         SettingsOpenKind.Badge => "徽章", SettingsOpenKind.Experimental => "实验", SettingsOpenKind.About => "关于", _ => tab.Title,
     };
 
     // 卫月直接画在设置页上、不在设置清单里的几项
-    public static readonly (string Title, SettingsOpenKind Kind, string Where, string Keywords)[] Unlisted =
+    public static readonly (string Title, SettingsOpenKind Kind, string Part, string Keywords)[] Unlisted =
     [
-        ("字体和界面大小", SettingsOpenKind.LookAndFeel, "卫月设置 · 外观", "字号 缩放 放大 缩小 font scale"),
-        ("插件自动更新", SettingsOpenKind.AutoUpdates, "卫月设置 · 更新", "auto update"),
-        ("插件仓库", SettingsOpenKind.Experimental, "卫月设置 · 实验", "第三方 添加 网址 库 repo"),
-        ("本地插件", SettingsOpenKind.Experimental, "卫月设置 · 实验", "开发版 路径 dev"),
+        ("字体和界面大小", SettingsOpenKind.LookAndFeel, "", "字号 缩放 放大 缩小 font scale"),
+        ("插件自动更新", SettingsOpenKind.AutoUpdates, "", "auto update"),
+        ("插件仓库", SettingsOpenKind.Experimental, "", "第三方 添加 网址 库 repo"),
+        ("本地插件", SettingsOpenKind.Experimental, "", "开发版 路径 dev"),
     ];
 #else
     // 国服的插件列表变动后先记一笔，轮到绘制时才换上；窗口已经释放就不能再画，返回 false
@@ -214,15 +213,15 @@ internal static class Compat
     }
 
     // 侧栏里统一用两个字，与“常规”“插件”一样长
-    public static string ShortName(SettingsTab tab) => tab.Kind switch { SettingsOpenKind.LookAndFeel => "外观", SettingsOpenKind.Experimental => "实验", _ => tab.Title };
+    public static string ShortName(SettingsTab tab) => Code != "zh" ? tab.Title : tab.Kind switch { SettingsOpenKind.LookAndFeel => "外观", SettingsOpenKind.Experimental => "实验", _ => tab.Title };
 
     // 这几项是卫月直接画在页面上的，不在它的设置清单里，光靠清单搜不到，偏偏又最常用
-    public static readonly (string Title, SettingsOpenKind Kind, string Where, string Keywords)[] Unlisted =
+    public static readonly (string Title, SettingsOpenKind Kind, string Part, string Keywords)[] Unlisted =
     [
-        ("字体和界面大小", SettingsOpenKind.LookAndFeel, "卫月设置 · 外观", "字号 缩放 放大 缩小 font scale"),
-        ("插件自动更新", SettingsOpenKind.Plugin, "卫月设置 · 插件 · 自动更新", "auto update"),
-        ("插件仓库", SettingsOpenKind.Plugin, "卫月设置 · 插件 · 插件仓库", "第三方 添加 网址 库 repo"),
-        ("本地插件", SettingsOpenKind.Plugin, "卫月设置 · 插件 · 本地插件", "开发版 路径 dev"),
+        ("字体和界面大小", SettingsOpenKind.LookAndFeel, "", "字号 缩放 放大 缩小 font scale"),
+        ("插件自动更新", SettingsOpenKind.Plugin, "自动更新", "auto update"),
+        ("插件仓库", SettingsOpenKind.Plugin, "插件仓库", "第三方 添加 网址 库 repo"),
+        ("本地插件", SettingsOpenKind.Plugin, "本地插件", "开发版 路径 dev"),
     ];
 #endif
 }

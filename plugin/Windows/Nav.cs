@@ -25,8 +25,11 @@ internal sealed class Nav(GameArt art)
         draw.AddText(new(min.X + 7 * s, min.Y + s), ImGui.GetColorU32(Vector4.One), text);
     }
 
-    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量，badge 把它画成醒目的标签。
-    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, bool badge = false)
+    // 刚画的这一行名称是否省略了一截
+    public bool Cut { get; private set; }
+
+    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量，badge 把它画成醒目的标签，brief 是名称放不下时改用的短标签。
+    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, bool badge = false, string? brief = null)
     {
         var s = GameArt.Scale; var id = ImGui.GetID(label); var min = ImGui.GetCursorScreenPos();
         var size = new Vector2(ImGui.GetContentRegionAvail().X, RowHeight); var max = min + size;
@@ -37,7 +40,7 @@ internal sealed class Nav(GameArt art)
             pressed = ImGui.Selectable("##" + label, false, ImGuiSelectableFlags.None, size);
         bool hovered = ImGui.IsItemHovered(), held = hovered && ImGui.IsItemActive();
         var amount = Math.Clamp(lit.GetValueOrDefault(id) + ImGui.GetIO().DeltaTime / (hovered ? .06f : -.12f), 0, 1);
-        lit[id] = amount;
+        lit[id] = amount; Cut = false;
         if (!ImGui.IsItemVisible()) return pressed;
 
         var draw = ImGui.GetWindowDrawList(); var middle = (min.Y + max.Y) * .5f;
@@ -50,7 +53,9 @@ internal sealed class Nav(GameArt art)
             else ImGuiP.RenderArrow(draw, new(x - 2 * s, middle - ImGui.GetFontSize() * .4f), ImGui.GetColorU32(ImGuiCol.Text), open ? ImGuiDir.Down : ImGuiDir.Right, .8f);
             x += 14 * s;
         }
-        var room = max.X - 8 * s;
+        // 指着时文字会往右让一点，按让过去以后的位置算放不放得下
+        var name = label.Split("##")[0]; float room = max.X - 8 * s, start = x + 4 * s * (1 - amount);
+        if (brief is not null && badge && start + ImGui.CalcTextSize(name).X > room - BadgeWidth(tail!) - 6 * s) tail = brief;
         if (tail is not null)
         {
             var width = badge ? BadgeWidth(tail) : ImGui.CalcTextSize(tail).X;
@@ -58,8 +63,10 @@ internal sealed class Nav(GameArt art)
             else draw.AddText(new(room - width, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ImGuiCol.TextDisabled), tail);
             room -= width + 6 * s;
         }
+        var shown = Short.Fit(name, room - start); Cut = shown != name;
+        if (Cut && hovered) ImGui.SetTooltip(name);
         draw.PushClipRect(min, new(room, max.Y), true);
-        draw.AddText(new(x, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ink ?? ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), label.Split("##")[0]);
+        draw.AddText(new(x, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ink ?? ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), shown);
         draw.PopClipRect();
         return pressed;
     }

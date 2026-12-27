@@ -19,11 +19,14 @@ internal sealed class GuideWindow : Window
     private readonly Action search, change, save;
 
     public GuideWindow(Options options, GameArt art, Action search, Action change, Action save)
-        : base("快捷搜索使用说明###EorzeaUiGuide", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoDocking)
+        : base("###EorzeaUiGuide", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoDocking)
     {
         this.options = options; this.art = art; this.search = search; this.change = change; this.save = save;
         AllowPinning = false; AllowClickthrough = false;
     }
+
+    // 标题跟着语言走。“###”后面才是窗口的身份，前面的字随时可以换
+    public override void PreOpenCheck() => WindowName = T("快捷搜索使用说明") + "###EorzeaUiGuide";
 
     // 关掉才算看过。弹出来还没看就重载插件或退出游戏，下次会再弹。
     public override void OnClose() { if (options.GuideSeen) return; options.GuideSeen = true; save(); }
@@ -38,24 +41,28 @@ internal sealed class GuideWindow : Window
     public override void Draw()
     {
         var s = ImGuiHelpers.GlobalScale;
-        ImGui.TextWrapped("不用翻菜单，在一个框里就能找到插件、卫月设置和聊天命令。");
-        if (Service<CommandManager>.GetNullable()?.Commands.ContainsKey("/actcompat") == true) ImGui.TextWrapped("已经装了 DACT，它的页面、悬浮窗和设置也能直接搜到。");
+        ImGui.TextWrapped(T("不用翻菜单，在一个框里就能找到插件、卫月设置和聊天命令。"));
+        if (Service<CommandManager>.GetNullable()?.Commands.ContainsKey("/actcompat") == true) ImGui.TextWrapped(T("已经装了 DACT，它的页面、悬浮窗和设置也能直接搜到。"));
         ImGuiHelpers.ScaledDummy(2); ImGui.Separator(); ImGuiHelpers.ScaledDummy(4);
 
-        Step(FontAwesomeIcon.Search, "打开", () =>
+        Step(FontAwesomeIcon.Search, T("打开"), () =>
         {
-            if (options.Search) { Keys(); ImGui.SameLine(0, 10 * s); ImGui.AlignTextToFramePadding(); ImGui.TextColored(ImGuiColors.DalamudGrey, "随时都能按，再按一次关闭"); }
-            Soft("也可以点插件安装器、卫月设置左上角的“快捷搜索”");
+            if (options.Search)
+            {
+                string any = T("随时都能按，再按一次关闭"); Keys(); Short.Flow(ImGui.CalcTextSize(any).X, 10 * s);
+                ImGui.AlignTextToFramePadding(); Short.Wrapped(any, ImGuiColors.DalamudGrey);
+            }
+            Soft(T("也可以点插件安装器、卫月设置左上角的“快捷搜索”"));
         });
-        Step(FontAwesomeIcon.Pen, "输入", () => { Soft("名字、用途、拼音都行，例如：更新、gengxin、gx"); Soft("没想好就按 ↓，会列出最近用过的和常用的页面"); });
-        Step(FontAwesomeIcon.Check, "选择", () => Soft("↑↓ 选择，Enter 打开；带开关的那几行会直接切换"));
+        Step(FontAwesomeIcon.Pen, T("输入"), () => { Soft(T("名字、用途、拼音都行，例如：更新、gengxin、gx")); Soft(T("没想好就按 ↓，会列出最近用过的和常用的页面")); });
+        Step(FontAwesomeIcon.Check, T("选择"), () => Soft(T("↑↓ 选择，Enter 打开；带开关的那几行会直接切换")));
 
         ImGui.Separator(); ImGuiHelpers.ScaledDummy(2);
-        if (ImGui.Button("试一试", new Vector2(110 * s, 0))) { IsOpen = false; search(); }
-        ImGui.SameLine(); if (ImGui.Button("改快捷键")) { IsOpen = false; change(); }
-        const string done = "知道了"; ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - 90 * s);
-        if (ImGui.Button(done, new Vector2(90 * s, 0))) IsOpen = false;
-        ImGui.TextColored(ImGuiColors.DalamudGrey, "以后想再看，在“卫月设置 → 快捷搜索”里");
+        if (ImGui.Button(T("试一试"), new Vector2(Math.Max(110 * s, ImGuiHelpers.GetButtonSize(T("试一试")).X), 0))) { IsOpen = false; search(); }
+        ImGui.SameLine(); if (ImGui.Button(T("改快捷键"))) { IsOpen = false; change(); }
+        string done = T("知道了"); var wide = Math.Max(90 * s, ImGuiHelpers.GetButtonSize(done).X); ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - wide);
+        if (ImGui.Button(done, new Vector2(wide, 0))) IsOpen = false;
+        Short.Wrapped(T("以后想再看，在“卫月设置 → 快捷搜索”里"), ImGuiColors.DalamudGrey);
     }
 
     private void Step(FontAwesomeIcon icon, string name, Action body)
@@ -63,7 +70,8 @@ internal sealed class GuideWindow : Window
         var s = ImGuiHelpers.GlobalScale; var at = ImGui.GetCursorScreenPos(); var high = ImGui.GetFrameHeight(); var left = ImGui.GetCursorPosX();
         art.Symbol(ImGui.GetWindowDrawList(), icon, at + new Vector2(14 * s, high * .5f), 28 * s);
         ImGui.SetCursorPosX(left + 36 * s); ImGui.AlignTextToFramePadding(); ImGui.TextColored(ImGuiColors.DalamudOrange, name);
-        ImGui.SameLine(left + 84 * s);
+        // 三步的名称对齐到最长的那个
+        ImGui.SameLine(left + 48 * s + new[] { T("打开"), T("输入"), T("选择") }.Max(x => ImGui.CalcTextSize(x).X));
         using (ImRaii.Group()) body();
         ImGuiHelpers.ScaledDummy(6);
     }
