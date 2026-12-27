@@ -20,15 +20,10 @@ internal sealed class TitleMenuView(TitleScreenMenuWindow window, GameArt art)
 
     public void Draw()
     {
-        if (!window.AllowDrawing || !window.showTsm.Value) { window.RestoreCursorOverride(); return; }
-        // 字体里只有菜单项用到的字，项目变了要重建
-        if (window.fontRebuildPending && window.titleScreenMenu.PluginEntries.Count > 0)
-        {
-            window.fontRebuildPending = false;
-            if (window.myFontHandle.IsValueCreated) window.privateAtlas.BuildFontsAsync();
-        }
+        if (!window.AllowDrawing || !window.showTsm.Value) { Compat.LeaveTitleMenu(window); return; }
+        Compat.RefreshTitleFont(window);
         var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
-        Cursor(hovered);
+        Compat.TitleCursor(window, hovered);
         Fade(hovered);
         var entries = Entries();
         if (entries.Count == 0) return;
@@ -39,14 +34,6 @@ internal sealed class TitleMenuView(TitleScreenMenuWindow window, GameArt art)
         var width = entries.Max(entry => ImGui.CalcTextSize(entry.Name).X) * ratio;
         // 收起时只留第一个图标，窗口也只有这么大，不挡住游戏的标题画面。
         for (var i = 0; i < (window.state == State.Hide ? 1 : entries.Count); i++) Row(entries[i], i, width, ImGui.CalcTextSize(entries[i].Name).X * ratio, s);
-    }
-
-    // 指着菜单时用普通鼠标指针，移开再还给游戏，与原版相同。
-    private void Cursor(bool hovered)
-    {
-        if (!hovered) { window.RestoreCursorOverride(); return; }
-        if (Service<InterfaceManager>.GetNullable() is not { OverrideGameCursor: true } manager) return;
-        manager.OverrideGameCursor = false; window.restoreCursorOverride = true;
     }
 
     // 展开到一半就移开时先展开完再收，不然鼠标擦过边缘会闪。状态记在原窗口里，它靠这个决定要不要抢焦点。

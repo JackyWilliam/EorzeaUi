@@ -1,0 +1,4 @@
+<Project>
+  <!-- 版本号只写在这里，loader 和两份界面共用 -->
+  <PropertyGroup><Version>0.7.0.0</Version></PropertyGroup>
+</Project>

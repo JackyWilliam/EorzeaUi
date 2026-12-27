@@ -4,7 +4,9 @@
 
 卫月（Dalamud）插件：把卫月和其他插件的窗口换成 FF14 原版界面的样子，并重新排版卫月自带的窗口，另带一个快捷搜索。
 
-只在国服 XIVLauncherCN、Dalamud API 15 上测过。ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。
+国服和国际服的卫月（Dalamud API 15）都支持。安装包里有两份界面，启动时看清是哪一边的卫月，自动用对应的那份，不用选。国服在游戏里用过；国际服目前只做过离线检查。
+
+ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。插件自己的文字只有中文，国际服的卫月要在设置里把语言选成中文，否则有些字显示不出来。
 
 ## 安装
 
@@ -29,22 +31,24 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 
 | 目录 | 内容 |
 | --- | --- |
-| `plugin/` | 插件本体。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索 |
+| `loader/` | 卫月直接加载的入口，只负责认出是国服还是国际服，再加载对应的那份界面 |
+| `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方都在 `Windows/Compat.cs` |
 | `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片 |
 | `publicize/` | 生成只供编译使用的 Dalamud 引用，让编译器能检查对内部成员的调用 |
 | `uldprobe/` | 从游戏布局文件里读标准控件的尺寸和切片 |
 
 ## 编译
 
-需要 .NET 10 SDK，并且本机装过国服卫月。
+需要 .NET 10 SDK，并且本机国服、国际服的卫月都装过。
 
 ```powershell
 # 第一次编译前，以及每次卫月更新后，先生成编译用的引用
-dotnet run --project publicize -- "$env:APPDATA\XIVLauncherCN\addon\Hooks\dev\Dalamud.dll" publicize\ref\Dalamud.dll
-dotnet build plugin\EorzeaUi.csproj -c Release
+dotnet run --project publicize -- "$env:APPDATA\XIVLauncherCN\addon\Hooks\dev\Dalamud.dll" publicize\ref\CN\Dalamud.dll
+dotnet run --project publicize -- "$env:APPDATA\XIVLauncher\addon\Hooks\dev\Dalamud.dll" publicize\ref\Global\Dalamud.dll
+dotnet build loader\EorzeaUi.csproj -c Release
 ```
 
-产物在 `plugin\bin\Release`。替换正在使用的插件时最后再换 `EorzeaUi.dll`，卫月看到它变化就会重载。
+产物在 `loader\bin\Release`，三个 `EorzeaUi*.dll` 要放在一起。替换正在使用的插件时最后再换 `EorzeaUi.dll`，卫月看到它变化就会重载。版本号写在 `Directory.Build.props`。
 
 ## 检查
 
@@ -52,12 +56,12 @@ dotnet build plugin\EorzeaUi.csproj -c Release
 bash check.sh
 ```
 
-编译后四组检查同时跑，约二十秒，渲染结果在 `out/`。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
+国服、国际服各跑四组检查，再用两边卫月自己的加载器各加载一次安装包，约半分钟。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
 
 - `check.sh`、`run-windows.ps1`：.NET SDK 和游戏 `sqpack` 的位置。
 - `preview/Preview.csproj`：DACT 源码的位置，要用到它测试里的两个渲染文件。
 
-卫月更新后要重新生成引用、编译并跑完检查，再换进游戏。
+任何一边的卫月更新后，都要重新生成引用、编译并跑完检查，再换进游戏。
 
 ## 协议
 

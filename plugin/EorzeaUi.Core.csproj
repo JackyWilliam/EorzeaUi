@@ -1,0 +1,30 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <!-- 界面本体。同一份源码编译两次：Edition=CN 对着国服卫月，Edition=Global 对着国际服卫月。平时编译 loader，它会把两份都带上。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Edition Condition="'$(Edition)' == ''">CN</Edition>
+    <AssemblyName>EorzeaUi.$(Edition)</AssemblyName>
+    <RootNamespace>EorzeaUi</RootNamespace>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(Edition)' == 'Global'">$(DefineConstants);GLOBAL</DefineConstants>
+    <!-- 两个启动器的目录名不同 -->
+    <Launcher>XIVLauncherCN</Launcher><Launcher Condition="'$(Edition)' == 'Global'">XIVLauncher</Launcher>
+    <DalamudLibPath>$(AppData)\$(Launcher)\addon\Hooks\dev\</DalamudLibPath>
+    <!-- 清单和安装包由 loader 生成 -->
+    <Use_DalamudPackager>false</Use_DalamudPackager>
+    <OutputPath>bin\$(Configuration)\$(Edition)\</OutputPath>
+    <IntermediateOutputPath>obj\$(Configuration)\$(Edition)\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 汉字读音表，快捷搜索认拼音用 -->
+    <EmbeddedResource Include="pinyin.txt" LogicalName="pinyin.txt" />
+  </ItemGroup>
+  <!-- 编译时换成内部成员可见的 Dalamud 引用（由 publicize 生成，不进安装包）；运行时仍是 Dalamud 自己的程序集。 -->
+  <Target Name="UseInternalReference" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Dalamud'" />
+      <ReferencePath Remove="@(ReferencePath)" Condition="'%(Filename)' == 'Dalamud'" />
+      <ReferencePath Include="$(MSBuildProjectDirectory)\..\publicize\ref\$(Edition)\Dalamud.dll" />
+    </ItemGroup>
+  </Target>
+</Project>

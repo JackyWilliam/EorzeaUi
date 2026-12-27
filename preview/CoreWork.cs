@@ -170,7 +170,7 @@ internal static unsafe class CoreWork
             lock (seen) if (seen.Count < 8 && seen.Add(e.Exception.GetType().Name + at)) { thrown++; Console.WriteLine($"[抛出] {e.Exception.GetType().Name}: {e.Exception.Message}\n{at}"); }
         };
         var watchdog = new Timer(_ => { Console.WriteLine("超时，取消等待中的服务"); ((CancellationTokenSource)typeof(ServiceManager).GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).First(x => x.FieldType == typeof(CancellationTokenSource)).GetValue(null)!).Cancel(); }, null, 30000, Timeout.Infinite);
-        var assets = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XIVLauncherCN", "dalamudAssets", "7", "UIRes");
+        var assets = Path.Combine(Program.Home, "dalamudAssets", "dev", "UIRes");
         // 绑定层只有 InputTextEx 用 DllImport，离线时会另外载入卫月目录里的那份 cimgui，没有上下文就崩溃；指回正在用的这一份。
         System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(ImGui).Assembly, (name, _, _) => name.StartsWith("cimgui", StringComparison.OrdinalIgnoreCase) ? cimgui : 0);
         ImGui.CreateContext(); Watch(cimgui);
@@ -889,18 +889,21 @@ internal static unsafe class CoreWork
         }
     }
 
+    // 国服在卫月设置里有分组开关，国际服没有，只有我们自己的
+    private static void Group(Options options, bool on) { if (Compat.DalamudGrouping is null) options.Grouped = on; else Compat.DalamudGrouping = on; }
+
     // 已安装列表的排序、搜索框的小叉、默认不分组
     private static void Listing(PluginInstallerWindow installer, CoreWindows core, Options options)
     {
         var groups = installer.categoryManager; var config = Service<DalamudConfiguration>.Get();
         groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.All;
         // 新装的人：卫月的开关是开的，本插件还没记过
-        config.UseSoilPluginManager = true; options.Grouped = new Options().Grouped; options.DalamudGrouped = null; Idle(6);
+        Compat.DalamudGrouping = true; options.Grouped = new Options().Grouped; options.DalamudGrouped = null; Idle(6);
         bool Headed() => texts.Any(x => x.Text.StartsWith("来自 ") || x.Text == "本机的开发版");
-        Console.WriteLine($"新装时有分组标题={Headed()}（应为 False），卫月的开关没被改={config.UseSoilPluginManager}");
+        Console.WriteLine($"新装时有分组标题={Headed()}（应为 False），卫月的开关没被改={Compat.DalamudGrouping is not false}");
         Tap("筛选"); Shot("列表-筛选默认"); Click(900, 700);
-        config.UseSoilPluginManager = false; Idle(); config.UseSoilPluginManager = true; Idle(); Console.WriteLine($"在卫月设置里重新选分组后={Headed()}（应为 True）");
-        config.UseSoilPluginManager = false; Idle(); Console.WriteLine($"再改回不分组后={Headed()}（应为 False）");
+        Group(options, false); Idle(); Group(options, true); Idle(); Console.WriteLine($"在卫月设置里重新选分组后={Headed()}（应为 True）");
+        Group(options, false); Idle(); Console.WriteLine($"再改回不分组后={Headed()}（应为 False）");
 
         // 重现真实的先后：插件还没启动完，卫月就排好了序，之后才变成已启动，而且不再通知
         var kind = installer.sortKind; installer.sortKind = PluginInstallerWindow.PluginSortKind.EnabledDisabled;
@@ -921,9 +924,9 @@ internal static unsafe class CoreWork
         for (var i = 0; i < 6; i++) Frame(cross); Shot("搜索-指着叉"); Click(cross.X, cross.Y); Console.WriteLine($"点叉后搜索=“{installer.searchText}”（应为空）"); Shot("搜索-清空后");
         io.AddInputCharacter('图'); Idle(); Console.WriteLine($"不点输入框接着打字=“{installer.searchText}”（应为 图）");
         // 正在输入时 ImGui 用的是自己的缓冲，要先离开输入框，换进去的长文字才算数
-        Click(900, 700); installer.searchText = string.Concat(Enumerable.Repeat("名字很长的插件", 12)); installer.ApplySearchChange(); Idle(); Shot("搜索-很长"); Click(500, 71); Shot("搜索-很长-输入中"); Console.WriteLine($"长文字还在={installer.searchText.Length}（应为 84）"); Click(cross.X, cross.Y); Console.WriteLine($"很长时点叉后=“{installer.searchText}”（应为空）");
+        Click(900, 700); installer.searchText = string.Concat(Enumerable.Repeat("名字很长的插件", 12)); Compat.SearchChanged(installer); Idle(); Shot("搜索-很长"); Click(500, 71); Shot("搜索-很长-输入中"); Console.WriteLine($"长文字还在={installer.searchText.Length}（应为 84）"); Click(cross.X, cross.Y); Console.WriteLine($"很长时点叉后=“{installer.searchText}”（应为空）");
         Click(900, 700); Click(cross.X, cross.Y); io.AddInputCharacter('a'); Idle(); Console.WriteLine($"没有字时点右端仍能打字=“{installer.searchText}”（应为 a）"); installer.ClearSearch(); Click(900, 700);
-        options.Grouped = true; config.UseSoilPluginManager = true; options.DalamudGrouped = true; Idle();
+        options.Grouped = true; Compat.DalamudGrouping = true; options.DalamudGrouped = Compat.DalamudGrouping; Idle();
     }
 
     private static void Scenario(PluginInstallerWindow installer, SettingsWindow settings, CoreWindows core, Options options)
@@ -937,7 +940,11 @@ internal static unsafe class CoreWork
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.PluginProfiles, "合集"),
             (PluginCategoryManager.GroupKind.Changelog, PluginCategoryManager.CategoryKind.PluginChangelogs, "更新日志"),
             (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.All, "所有插件"),
-        }) { groups.CurrentGroupKind = group; groups.CurrentCategoryKind = category; Idle(6); Shot("安装器-" + name); }
+        }) {
+            groups.CurrentGroupKind = group; groups.CurrentCategoryKind = category; Idle(6);
+            if (group == PluginCategoryManager.GroupKind.Changelog) { SpinWait.SpinUntil(() => installer.dalamudChangelogManager?.Changelogs is not null, 3000); Idle(2); }
+            Shot("安装器-" + name);
+        }
 
         groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.All; Idle(6);
         Tap("示例战斗统计"); Idle(4); Shot("复制-命令"); var command = texts.Select(x => x.Text).First(x => x.StartsWith("/sample"));
@@ -965,16 +972,18 @@ internal static unsafe class CoreWork
             "https://gitee.com/chainya/almond-plugins-cn/raw/master/pluginmaster.json", "https://puni.sh/api/repository/erdelf", "https://love.puni.sh/ment.json", "https://raw.githubusercontent.com/only", "不是网址",
         }) Console.WriteLine($"仓库名: {EorzeaUi.Windows.InstallerView.RepoName(url)}  <- {url}");
         const string group1 = "来自 plugins.example.com"; var pin = TextAt(group1);
-        Tap(group1); Shot("操作-折叠仓库"); Console.WriteLine($"点标题后收起={!Has("聊天翻译")}"); Tap(group1); Console.WriteLine($"再点后展开={Has("聊天翻译")}");
+        Tap(group1); Shot("操作-折叠仓库"); Console.WriteLine($"点标题后收起={!Has("聊天翻译")}"); Tap(group1); Console.WriteLine($"再点后展开={Compat.Collapsed(installer).Count == 0}"); // 国际服排序不同，展开的内容可能在屏幕外
+#if !GLOBAL
         pin = TextAt(group1); Right(pin.X, pin.Y); Idle(3); Shot("操作-仓库右键"); Tap("置顶该插件库"); Console.WriteLine($"右键置顶: {string.Join(",", config.PinnedRepoUrls)}"); config.PinnedRepoUrls.Clear(); Idle(3);
-        for (var i = 0; i < 20; i++) Frame(pin); Shot("悬停-分组标题"); var item = TextAt("传送收藏"); for (var i = 0; i < 20; i++) Frame(item); Shot("悬停-插件"); var picked = TextAt("队伍招募筛选"); for (var i = 0; i < 20; i++) Frame(picked); Shot("悬停-选中的插件");
+#endif
+        for (var i = 0; i < 20; i++) Frame(pin); Shot("悬停-分组标题"); var item = TextAt("传送收藏"); for (var i = 0; i < 20; i++) Frame(item); Shot("悬停-插件"); var picked = TextAt(FirstPicked); for (var i = 0; i < 20; i++) Frame(picked); Shot("悬停-选中的插件");
         Click(1026, 71); for (var i = 0; i < 20; i++) Frame(new(1010, 130)); Shot("悬停-下拉"); Click(900, 700);
-        Tap("筛选"); Shot("操作-筛选"); Tap("按来源仓库分组"); Click(900, 700); Shot("操作-关掉分组"); Console.WriteLine($"关掉后还有分组标题={Has(group1)}，设置={config.UseSoilPluginManager}");
-        Tap("筛选"); Tap("按来源仓库分组"); Click(900, 700); Console.WriteLine($"重新打开后有分组标题={Has(group1)}，设置={config.UseSoilPluginManager}");
-        installer.showUnsupportedPlugins = true; installer.searchText = "插件"; installer.ApplySearchChange(); Idle(); Shot("操作-搜索旧版插件");
-        installer.searchText = "没有这个"; installer.ApplySearchChange(); Idle(); Shot("操作-搜索无结果"); installer.ClearSearch(); installer.showUnsupportedPlugins = false;
+        Tap("筛选"); Shot("操作-筛选"); Tap("按来源仓库分组"); Click(900, 700); Shot("操作-关掉分组"); Console.WriteLine($"关掉后还有分组标题={Has(group1)}，设置={Compat.DalamudGrouping ?? options.Grouped}");
+        Tap("筛选"); Tap("按来源仓库分组"); Click(900, 700); Console.WriteLine($"重新打开后有分组标题={Has(group1)}，设置={Compat.DalamudGrouping ?? options.Grouped}");
+        var hidden = installer.showUnsupportedPlugins; installer.showUnsupportedPlugins = true; installer.searchText = "插件"; Compat.SearchChanged(installer); Idle(); Shot("操作-搜索旧版插件");
+        installer.searchText = "没有这个"; Compat.SearchChanged(installer); Idle(); Shot("操作-搜索无结果"); installer.ClearSearch(); installer.showUnsupportedPlugins = hidden;
         Click(100, 111); Console.WriteLine("点击侧栏后的分组: " + groups.CurrentGroupKind);
-        config.UseSoilPluginManager = false; Idle(); Shot("操作-不按仓库分组"); config.UseSoilPluginManager = true;
+        Group(options, false); Idle(); Shot("操作-不按仓库分组"); Group(options, true);
         Listing(installer, core, options);
         installer.Size = new(830, 570); Idle(); Shot("边界-最小窗口");
         installer.Size = new(760, 500); io.FontGlobalScale = 1.5f; Idle(6); Shot("边界-字号150%"); io.FontGlobalScale = 1; installer.Size = new(1140, 760); Idle();
@@ -990,12 +999,17 @@ internal static unsafe class CoreWork
         io.FontGlobalScale = 1.5f; Idle(6); Shot("比例-字号150%"); io.FontGlobalScale = 1; system.RemoveWindow(sizes);
         settings.IsOpen = true; settings.Position = new(120, 60); settings.Size = new(940, 680);
         Idle(6); Shot("设置-新排版");
-        foreach (var tab in settings.tabs) { settings.setActiveTab = tab; Idle(6); Shot("设置-" + tab.Kind); }
+#if GLOBAL
+        // “关于”页一打开就要问游戏在哪个场景，还会放音乐。这里没有游戏，跳过打开那一步，只看画得对不对
+        var about = (Dalamud.Interface.Internal.Windows.Settings.Tabs.SettingsTabAbout)settings.tabs.First(x => x.Kind == Dalamud.Interface.SettingsOpenKind.About);
+        about.IsOpen = true; about.creditsText = "\nDalamud\nA FFXIV Plugin Framework\n\n\nCreated by:\n\ngoat\nYour plugins were made by:\n\n示例战斗统计 by 示例作者\n"; about.creditsThrottler.Start();
+#endif
+        foreach (var tab in settings.tabs) { settings.setActiveTab = tab; Idle(tab == settings.tabs[^1] ? 560 : 6); Shot("设置-" + tab.Kind); }
         settings.searchInput = "窗口"; Idle(6); Shot("设置-搜索"); settings.searchInput = "";
-        Click(160, 113); Console.WriteLine("点击侧栏后的设置分类: " + string.Join(",", settings.tabs.Where(x => x.IsOpen).Select(x => x.Kind)));
+        Tap("常规"); Console.WriteLine("点击侧栏后的设置分类: " + string.Join(",", settings.tabs.Where(x => x.IsOpen).Select(x => x.Kind)));
         // 改一项不保存，切回原版再切过来，修改应当还在；按“不保存，关闭”再打开才恢复。
         var box = (Dalamud.Interface.Internal.Windows.Settings.Widgets.SettingsEntry<bool>)settings.tabs[0].Entries.First(x => x is Dalamud.Interface.Internal.Windows.Settings.Widgets.SettingsEntry<bool>);
-        var before = box.Value; Click(316, 331); var changed = box.Value;
+        var before = box.Value; Tap(box.Name.ToString()!); var changed = box.Value;
         core.Detach(); Idle(); var kept = box.Value; core.Update(true); Idle();
         Console.WriteLine($"复选框点击 {before}->{changed}，换回原版后 {kept}，再换过来 {box.Value}");
         Click(1000, 713); Console.WriteLine("点“不保存，关闭”后窗口打开: " + settings.IsOpen); settings.IsOpen = true; Idle(); Console.WriteLine("重新打开后复选框恢复: " + (box.Value == before));
@@ -1021,7 +1035,13 @@ internal static unsafe class CoreWork
         var manager = Make<IFontHandleManager>((m, _) => m.Name == "get_Substance" ? substance : null);
         var root = Make<IRefCountable>((_, _) => null);
         substance = Make<IFontHandleSubstance>((m, _) => m.Name switch { "get_DataRoot" => root, "GetFontPtr" => iconFont, _ => null });
+#if GLOBAL
+        ThreadSafety.MarkMainThread(); // 国际服真的会检查是不是在主线程上画，国服不查
+#endif
         var fonts = Blank<InterfaceManager>();
+#if GLOBAL
+        Set(fonts, "assertHandler", new Dalamud.Interface.Internal.Asserts.AssertHandler());
+#endif
         Set(fonts, "dalamudAtlas", Make<IFontAtlas>((m, _) => m.Name switch { "get_HasBuiltAtlas" => true, "get_BuildTask" => Task.CompletedTask, _ => null }));
         foreach (var name in new[] { "IconFontHandle", "IconFontFixedWidthHandle" }) Set(fonts, name, new Handle(manager));
         var plain = (IFontHandleSubstance)null!; var textManager = Make<IFontHandleManager>((m, _) => m.Name == "get_Substance" ? plain : null); var text = io.Fonts.Fonts[0];
@@ -1042,15 +1062,22 @@ internal static unsafe class CoreWork
         var plugins = Blank<PluginManager>();
         foreach (var (name, value) in new (string, object?)[]
         {
-            ("pluginListLock", new Lock()), ("repoRefreshLock", new Lock()), ("bannedPlugins", Array.Empty<BannedPlugin>()), ("configuration", config), ("profileManager", profiles),
-            ("PluginsReady", true), ("HasLoadedRepos", true), ("repoRefreshTask", Task.CompletedTask), ("lastRepoRefresh", DateTimeOffset.Now),
+            ("pluginListLock", new Lock()), ("bannedPlugins", Array.Empty<BannedPlugin>()), ("configuration", config), ("profileManager", profiles),
+            ("PluginsReady", true), ("repoRefreshTask", Task.CompletedTask),
             ("PluginConfigs", new Dalamud.Configuration.PluginConfigurations(Path.Combine(output, "configs"))),
         }) Set(plugins, name, value);
+#if !GLOBAL
+        Set(plugins, "HasLoadedRepos", true); Set(plugins, "repoRefreshLock", new Lock()); Set(plugins, "lastRepoRefresh", DateTimeOffset.Now);
+#endif
         Service<PluginManager>.Provide(plugins);
 
-        var repos = new[] { "https://raw.githubusercontent.com/example/PluginDist/main/pluginmaster.json", "https://plugins.example.com/repo.json" }.Select(url =>
+        var repos = new[] { MainRepo, "https://plugins.example.com/repo.json" }.Select(url =>
         {
-            var repo = Blank<PluginRepository>(); Set(repo, "PluginMasterUrl", url); Set(repo, "IsEnabled", true); Set(repo, "State", PluginRepositoryState.Success); return repo;
+            var repo = Blank<PluginRepository>(); Set(repo, "PluginMasterUrl", url);
+#if GLOBAL
+            Set(repo, "IsThirdParty", url != MainRepo);
+#endif
+            Set(repo, "IsEnabled", true); Set(repo, "State", PluginRepositoryState.Success); return repo;
         }).ToList();
         Set(plugins, "Repos", repos);
         var available = new List<RemotePluginManifest>(); var installed = new List<LocalPlugin>(); var updates = new List<AvailablePluginUpdate>();
@@ -1076,7 +1103,7 @@ internal static unsafe class CoreWork
             var manifest = new LocalPluginManifest
             {
                 Name = row.Name, InternalName = remote.InternalName, Author = row.Author, Punchline = row.Line, Description = remote.Description, RepoUrl = remote.RepoUrl, DownloadCount = remote.DownloadCount,
-                AssemblyVersion = row.State == "更新" ? new(1, 0, 0, 0) : remote.AssemblyVersion, WorkingPluginId = id, InstalledFromUrl = remote.SourceRepo.PluginMasterUrl, DalamudApiLevel = 15, CategoryTags = [row.Tag],
+                AssemblyVersion = row.State == "更新" ? new(1, 0, 0, 0) : remote.AssemblyVersion, WorkingPluginId = id, InstalledFromUrl = remote.SourceRepo.PluginMasterUrl == MainRepo ? MainSource : remote.SourceRepo.PluginMasterUrl, DalamudApiLevel = 15, CategoryTags = [row.Tag],
             };
             var plugin = new LocalPlugin(new FileInfo(Path.Combine(output, "none", remote.InternalName + ".dll")), manifest);
             Set(plugin, "State", row.State switch { "停用" => PluginState.Unloaded, "失败" => PluginState.LoadError, _ => PluginState.Loaded });
@@ -1088,10 +1115,28 @@ internal static unsafe class CoreWork
             { var info = new CommandInfo((_, _) => { }) { HelpMessage = help }; map[command] = info; owner[(command, info)] = remote.InternalName; }
         }
 
+#if GLOBAL
+        // 国际服每次打开安装器都会重新下载仓库。这里不联网，把同一份清单照原样发回去；全程同步完成，画面才是确定的。
+        var lists = available.GroupBy(x => x.SourceRepo.PluginMasterUrl).ToDictionary(x => x.Key, x => Newtonsoft.Json.JsonConvert.SerializeObject(x));
+        var http = Blank<Dalamud.Networking.Http.HappyHttpClient>(); Set(http, "SharedHttpClient", new HttpClient(new Offline(lists))); Service<Dalamud.Networking.Http.HappyHttpClient>.Provide(http);
+        var self = Blank<Dalamud.Dalamud>(); Set(self, "StartInfo", new Dalamud.Common.DalamudStartInfo { GameVersion = Dalamud.Common.Game.GameVersion.Any }); Set(plugins, "dalamud", self); Service<Dalamud.Dalamud>.Provide(self);
+#endif
+
         // 画面只需要这些服务存在，不会真的调用它们的功能。
         Service<Dalamud.Interface.ImGuiNotification.Internal.NotificationManager>.Provide(Blank<Dalamud.Interface.ImGuiNotification.Internal.NotificationManager>());
-        Service<FontAtlasFactory>.Provide(Blank<FontAtlasFactory>());
-        var words = new Localization(Path.Combine(assets, "loc", "dalamud"), "dalamud_"); Set(words, "CurrentLanguageCode", "zh"); Service<Localization>.Provide(words);
+        var atlas = Blank<FontAtlasFactory>(); Service<FontAtlasFactory>.Provide(atlas);
+#if GLOBAL
+        // 国际服的“关于”和“徽章”两页一创建就要用到这两项；渲染后端永远等不到，字体就不会真的去建
+        Set(atlas, "InterfaceManager", fonts); Set(atlas, "BackendTask", new TaskCompletionSource<Dalamud.Interface.ImGuiBackend.IImGuiBackend>().Task);
+        Service<Dalamud.Interface.Internal.Badge.BadgeManager>.Provide(new(config));
+#endif
+        var words = new Localization(Path.Combine(assets, "loc", "dalamud"), "dalamud_"); 
+#if GLOBAL
+        Set(words, "DalamudLanguageCultureInfo", Localization.GetCultureInfoFromLangCode("zh"));
+#else
+        Set(words, "CurrentLanguageCode", "zh");
+#endif
+        Service<Localization>.Provide(words);
         Service<Dalamud.Console.ConsoleManager>.Provide(new Dalamud.Console.ConsoleManager());
         Service<Dalamud.Game.Player.PlayerState>.Provide(Blank<Dalamud.Game.Player.PlayerState>());
         Service<Dalamud.Game.Gui.GameGui>.Provide(Blank<Dalamud.Game.Gui.GameGui>());
@@ -1106,13 +1151,32 @@ internal static unsafe class CoreWork
         Set(ui, "pluginWindow", installer); Set(ui, "settingsWindow", settings);
         system.AddWindow(installer); system.AddWindow(settings);
         var console = new ConsoleWindow(config); Set(ui, "consoleWindow", console); system.AddWindow(console);
-        config.SavedStyles = [Dalamud.Interface.Style.StyleModelV1.DalamudStandard.Clone(), Dalamud.Interface.Style.StyleModelV1.DalamudClassic.Clone(), Dalamud.Interface.Style.StyleModelV1.DalamudHazy.Clone()]; config.ChosenStyle = config.SavedStyles[0].Name; config.CharacterStyleAssignments = [];
+        config.SavedStyles = [Compat.Copy(Dalamud.Interface.Style.StyleModelV1.DalamudStandard), Compat.Copy(Dalamud.Interface.Style.StyleModelV1.DalamudClassic), Compat.Copy(Dalamud.Interface.Style.StyleModelV1.DalamudHazy)]; config.ChosenStyle = config.SavedStyles[0].Name; config.CharacterStyleAssignments = [];
         var data = new Dalamud.Interface.Internal.Windows.Data.DataWindow(system); Set(ui, "dataWindow", data); system.AddWindow(data);
         var stat = new PluginStatWindow(); Set(ui, "pluginStatWindow", stat); system.AddWindow(stat);
         var editor = new Dalamud.Interface.Internal.Windows.StyleEditor.StyleEditorWindow { IsOpen = false }; Set(ui, "styleEditorWindow", editor); system.AddWindow(editor);
         var title = TitleMenu(config, gameIcon); Set(ui, "titleScreenMenuWindow", title); system.AddWindow(title);
         SpinWait.SpinUntil(() => installer.dalamudChangelogManager is not null, 3000);
     }
+
+#if GLOBAL
+    private sealed class Offline(Dictionary<string, string> lists) : HttpMessageHandler
+    {
+        // 官方仓库的插件，更新日志也要向卫月的服务器要
+        private string Answer(string url) => lists.TryGetValue(url, out var list) ? list
+            : url.Contains("/Plugin/History/") ? """{"Versions":[{"Version":"1.2.0.0","Dip17Track":null,"Changelog":"・修复切换区域后窗口位置错误\n・新增按职业筛选","PublishedAt":"2026-12-20T08:00:00Z","PublishedBy":"示例作者"}]}"""
+            : """[{"date":"2026-12-18T08:00:00Z","version":"15.0.5.0","changes":[{"author":"goat","message":"Fix installer","sha":"0123456789","date":"2026-12-18T08:00:00Z"}]}]""";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage { Content = new StringContent(Answer(request.RequestUri!.ToString())) });
+    }
+
+    // 两边列表的默认排序不同，点同一个位置选中的不是同一个插件
+    private const string FirstPicked = "副本倒计时";
+    private const string MainRepo = PluginRepository.MainRepoUrl, MainSource = "OFFICIAL"; // 国际服从官方仓库装的插件不记网址
+#else
+    private const string FirstPicked = "队伍招募筛选";
+    private const string MainRepo = "https://raw.githubusercontent.com/example/PluginDist/main/pluginmaster.json", MainSource = MainRepo;
+#endif
 
     private static readonly (string Name, string Author, string Line, string Tag, string State, int Icon, string? Text)[] Samples =
     [

@@ -37,7 +37,7 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
     // target 是右侧正在看的插件。安装器里的操作都是对它做的，卫月自己不记录正在处理哪一个。
     public void Draw(string? target)
     {
-        var loading = !Manager.PluginsReady || !Manager.HasLoadedRepos; var profiles = Service<ProfileManager>.Get().IsBusy;
+        var loading = !Manager.PluginsReady || !Compat.ReposLoaded; var profiles = Service<ProfileManager>.Get().IsBusy;
         var busy = loading || profiles || window.AnyOperationInProgress; var now = ImGui.GetTime();
         if (busy)
         {

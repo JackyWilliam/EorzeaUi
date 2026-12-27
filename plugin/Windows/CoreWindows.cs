@@ -44,7 +44,7 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
     // 快捷搜索在皮肤关着时也要用，所以由用到的地方各自调用；换了语言才重新登记。
     internal static void ShareTranslations()
     {
-        if (Service<Localization>.GetNullable() is not { CurrentLanguageCode: { } language } own || language == shared) return;
+        if (Service<Localization>.GetNullable() is not { } own || Compat.Language(own) is not { } language || language == shared) return;
         shared = language;
         new Localization(own.locResourceDirectory, own.locResourcePrefix).SetupWithLangCode(language);
     }
@@ -67,10 +67,10 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
     // 窗口外壳靠“上一帧是否打开”判断要不要走打开流程。新外壳要接着旧的记录，否则切换时已打开的设置窗口会重新读配置，丢掉还没保存的修改。
     private void Exchange(IWindow before, IWindow after)
     {
-        var open = system!.GetWindowHost(before)!.internalLastIsOpen;
-        system.RemoveWindow(before);
+        var open = Compat.Host(system!, before).internalLastIsOpen;
+        system!.RemoveWindow(before);
         system.AddWindow(after);
-        system.GetWindowHost(after)!.internalLastIsOpen = open;
+        Compat.Host(system, after).internalLastIsOpen = open;
     }
 
     private void Fail(Exception exception)

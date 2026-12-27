@@ -1,0 +1,28 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <!-- 卫月直接加载的是这一个，它再按当前卫月选国服或国际服的那份界面。安装包也由这里生成。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>EorzeaUi</AssemblyName>
+    <RootNamespace>EorzeaUi</RootNamespace>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <!-- 只用两边都有的公开接口。要对着版本号较低的国服卫月编译：引用的版本比正在运行的高时，.NET 会拒绝加载。 -->
+    <DalamudLibPath>$(AppData)\XIVLauncherCN\addon\Hooks\dev\</DalamudLibPath>
+    <!-- 只改显示的名字。内部名 EorzeaUi 不能变：卫月靠它找插件的设置，DACT 也靠它认这个插件 -->
+    <Name>FFUI</Name>
+    <Author>raynording</Author>
+    <Punchline>把所有卫月窗口换成 FF14 原版界面的样子</Punchline>
+    <Description>用你本机游戏里的界面贴图绘制卫月窗口的边框、按钮、进度条、下拉栏、标签页、复选框和滑条，外观与 DACT 的艾欧泽亚皮肤一致；并重新排版插件安装器、卫月设置、日志窗口和标题菜单。按 Ctrl+Shift+T 打开快捷搜索，查找插件、设置和命令；装了 DACT 时也能直接调用它的功能。输入 /ffui 开关。国服和国际服卫月都能用，会自动识别。</Description>
+    <!-- 插件通过 DACT 的库链分发，安装器里的“插件主页”也指向 DACT -->
+    <RepoUrl>https://github.com/JackyWilliam/DalamudActCompat</RepoUrl>
+    <!-- 装好以后，安装器只看插件自带的清单，库链条目里的图标不会带过来，所以这里也要写 -->
+    <IconUrl>https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/ffui-logo-512.png</IconUrl>
+    <MinimumDalamudVersion>15.0.0</MinimumDalamudVersion>
+  </PropertyGroup>
+  <!-- 先编译好两份界面放进输出目录，随后的打包步骤会把它们一起装进安装包 -->
+  <Target Name="BuildEditions" AfterTargets="CopyFilesToOutputDirectory">
+    <MSBuild Projects="..\plugin\EorzeaUi.Core.csproj" Targets="Restore" Properties="Configuration=$(Configuration);Edition=CN;MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="..\plugin\EorzeaUi.Core.csproj" Targets="Build" Properties="Configuration=$(Configuration);Edition=CN" />
+    <MSBuild Projects="..\plugin\EorzeaUi.Core.csproj" Targets="Build" Properties="Configuration=$(Configuration);Edition=Global" />
+    <Copy SourceFiles="..\plugin\bin\$(Configuration)\CN\EorzeaUi.CN.dll;..\plugin\bin\$(Configuration)\Global\EorzeaUi.Global.dll" DestinationFolder="$(OutputPath)" />
+  </Target>
+</Project>

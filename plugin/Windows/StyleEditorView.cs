@@ -61,8 +61,8 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
         if (editing != model)
         {
             // 早期保存的样式没有插件常用颜色，补上标准值才能编辑
-            model.BuiltInColors ??= StyleModelV1.DalamudStandard.BuiltInColors!.Clone();
-            editing = model; untouched = model.Clone(); dirty = copied = false;
+            model.BuiltInColors ??= Compat.StandardColors();
+            editing = model; untouched = Compat.Copy(model); dirty = copied = false;
         }
         var s = ImGuiHelpers.GlobalScale; var footer = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 3; var row = ImGui.GetFrameHeightWithSpacing();
         using (ImRaii.Group())
@@ -129,7 +129,7 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
     private void Duplicate()
     {
         var config = Service<DalamudConfiguration>.Get(); var source = config.SavedStyles![window.currentSel];
-        Add(config, source.Clone(), source.Name + " 副本");
+        Add(config, Compat.Copy(source), source.Name + " 副本");
     }
 
     // 卫月按名称记住用的是哪个样式，重名就分不清了
@@ -164,7 +164,7 @@ internal sealed class StyleEditorView(StyleEditorWindow window, Nav side)
         if (ImGui.Button(copy + "###copy", new Vector2(ImGuiHelpers.GetButtonSize("复制分享码").X, 0)))
         {
             // 自带样式用保存的那份；自己的样式连没保存的修改一起复制，所见即所得
-            var style = own ? StyleModelV1.Get() : model.Clone(); style.Name = model.Name;
+            var style = own ? StyleModelV1.Get() : Compat.Copy(model); style.Name = model.Name;
             ImGui.SetClipboardText(style.Serialize()); copied = true;
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("复制到剪贴板，别人点“导入”就能用"); else copied = false;

@@ -188,7 +188,7 @@ internal sealed class SearchBox : Window
         yield return Page("可更新插件", "插件安装器", "更新 update", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.UpdateablePlugins), FontAwesomeIcon.Download);
         yield return Page("更新日志", "插件安装器", "changelog", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.Changelogs), FontAwesomeIcon.FileAlt);
         yield return Page("卫月设置", "打开设置窗口", "选项 settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettings(); });
-        foreach (var tab in ui.settingsWindow.tabs) yield return Page(SettingsView.ShortName(tab), "卫月设置", tab.Title + " settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(tab.Kind); }); // 留着上次的搜索词会一直停在搜索结果上
+        foreach (var tab in ui.settingsWindow.tabs) yield return Page(Compat.ShortName(tab), "卫月设置", tab.Title + " settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(tab.Kind); }); // 留着上次的搜索词会一直停在搜索结果上
         yield return Page("日志窗口", "查看卫月和插件的日志", "log console 报错", () => ui.OpenLogWindow(), FontAwesomeIcon.FileAlt);
         yield return Page("样式编辑器", "编辑期间会暂时换回原来的样式", "颜色 style", ui.OpenStyleEditor, FontAwesomeIcon.Palette);
         yield return Page("插件耗时统计", "查看哪个插件拖慢游戏", "性能 卡顿 stats", ui.OpenPluginStats, FontAwesomeIcon.Clock);
@@ -216,20 +216,13 @@ internal sealed class SearchBox : Window
 
     private static IEnumerable<Entry> Settings(DalamudInterface ui)
     {
-        // 这几项是卫月直接画在页面上的，不在它的设置清单里，光靠下面的清单搜不到，偏偏又最常用
-        foreach (var (title, kind, where, keywords) in new[]
-        {
-            ("字体和界面大小", SettingsOpenKind.LookAndFeel, "卫月设置 · 外观", "字号 缩放 放大 缩小 font scale"),
-            ("插件自动更新", SettingsOpenKind.Plugin, "卫月设置 · 插件 · 自动更新", "auto update"),
-            ("插件仓库", SettingsOpenKind.Plugin, "卫月设置 · 插件 · 插件仓库", "第三方 添加 网址 库 repo"),
-            ("本地插件", SettingsOpenKind.Plugin, "卫月设置 · 插件 · 本地插件", "开发版 路径 dev"),
-        }) if (ui.settingsWindow.tabs.Any(tab => tab.Kind == kind)) yield return new(4, title, where, keywords, () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(kind); });
+        foreach (var (title, kind, where, keywords) in Compat.Unlisted) if (ui.settingsWindow.tabs.Any(tab => tab.Kind == kind)) yield return new(4, title, where, keywords, () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(kind); });
         foreach (var tab in ui.settingsWindow.tabs) foreach (var entry in tab.Entries)
         {
             var name = string.IsNullOrEmpty(entry.Name.Key) ? "" : entry.Name.ToString();
             if (name.Length == 0 || !entry.IsVisible) continue;
             void Open() { ui.settingsWindow.SetSearchText(name); ui.OpenSettings(); }
-            var where = $"卫月设置 · {SettingsView.ShortName(tab)}";
+            var where = $"卫月设置 · {Compat.ShortName(tab)}";
             // 停靠保存后还要改 ImGui 的开关；带校验、警告或自定义画面的也需要看到说明。这些都跳到设置窗口里改。
             if (entry is not SettingsEntry<bool> { CustomDraw: null, CheckValidity: null, CheckWarning: null, enabled: null } simple || entry.Name.Key == "DalamudSettingToggleDocking") { yield return new(4, name, where, "", Open, Notes: (entry as SettingsEntry<bool>)?.Description.ToString() ?? ""); continue; }
             var config = Service<DalamudConfiguration>.Get();
@@ -422,5 +415,5 @@ internal sealed class SearchBox : Window
     }
 
     private static ImTextureID? Picture(Entry entry)
-        => entry.Owner is { } plugin && Service<DalamudInterface>.Get().pluginWindow.imageCache.TryGetIcon(plugin, plugin.Manifest, out var icon, out _) && icon is not null ? icon.Handle : null;
+        => entry.Owner is { } plugin ? Compat.Icon(Service<DalamudInterface>.Get().pluginWindow.imageCache, plugin, plugin.Manifest)?.Handle : null;
 }

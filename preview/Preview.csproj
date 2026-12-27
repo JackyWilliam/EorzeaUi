@@ -2,11 +2,20 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><PlatformTarget>x64</PlatformTarget>
-    <Hooks>$(AppData)\XIVLauncherCN\addon\Hooks\dev</Hooks>
+    <!-- 与插件相同：Edition=CN 对着国服卫月检查，Edition=Global 对着国际服卫月检查 -->
+    <Edition Condition="'$(Edition)' == ''">CN</Edition>
+    <DefineConstants Condition="'$(Edition)' == 'Global'">$(DefineConstants);GLOBAL</DefineConstants>
+    <Launcher>XIVLauncherCN</Launcher><Launcher Condition="'$(Edition)' == 'Global'">XIVLauncher</Launcher>
+    <Hooks>$(AppData)\$(Launcher)\addon\Hooks\dev</Hooks>
+    <OutputPath>bin\$(Configuration)\$(Edition)\</OutputPath>
+    <IntermediateOutputPath>obj\$(Configuration)\$(Edition)\</IntermediateOutputPath>
     <DactTests>E:\DACT\simulant\tests\DalamudActCompat.PackageSmokeTests</DactTests>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 编译时就放好。几组检查同时启动时再各自复制，会抢同一个文件 -->
+    <None Include="$(Hooks)\cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <Reference Include="Dalamud"><HintPath>$(Hooks)\Dalamud.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Dalamud.Common"><HintPath>$(Hooks)\Dalamud.Common.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Dalamud.Bindings.ImGui"><HintPath>$(Hooks)\Dalamud.Bindings.ImGui.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Newtonsoft.Json"><HintPath>$(Hooks)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Lumina"><HintPath>$(Hooks)\Lumina.dll</HintPath><Private>false</Private></Reference>
@@ -27,7 +36,7 @@
     <ItemGroup>
       <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Dalamud'" />
       <ReferencePath Remove="@(ReferencePath)" Condition="'%(Filename)' == 'Dalamud'" />
-      <ReferencePath Include="$(MSBuildProjectDirectory)\..\publicize\ref\Dalamud.dll" />
+      <ReferencePath Include="$(MSBuildProjectDirectory)\..\publicize\ref\$(Edition)\Dalamud.dll" />
     </ItemGroup>
   </Target>
 </Project>

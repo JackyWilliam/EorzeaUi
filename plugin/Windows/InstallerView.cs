@@ -37,7 +37,8 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         public string Key => Local is not null ? "installed:" + Local.EffectiveWorkingPluginId : Repo + ":" + Remote!.InternalName;
     }
 
-    private const string DevRepo = "开发版插件", Updatable = "可更新";
+    internal const string DevRepo = "开发版插件";
+    private const string Updatable = "可更新";
     private readonly Nav side = new(art);
     private readonly WaitDialog wait = new(window, art);
     private string? selected, target;
@@ -49,14 +50,12 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
     private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
     private static PluginManager Manager => Service<PluginManager>.Get();
     private PluginCategoryManager Categories => window.categoryManager;
-    private bool CatalogReady => Manager.ReposReady && window.availablePluginsChanged == 0;
+    private bool CatalogReady => Compat.CatalogReady(window);
 
     public void Draw()
     {
         using var gate = window.listLock.EnterScope();
-        if (window.disposed) return;
-        if ((Manager.ReposReady || !window.hasAvailablePluginList && Manager.HasLoadedRepos) && Interlocked.Exchange(ref window.availablePluginsChanged, 0) != 0) window.ApplyAvailablePluginsChanges();
-        if (Interlocked.Exchange(ref window.installedPluginsChanged, 0) != 0) window.ApplyInstalledPluginsChanges();
+        if (!Compat.Refresh(window)) return;
 
         var footer = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 3;
         using (ImRaii.Group())
@@ -92,7 +91,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
                 if (info.Condition == Condition.DoPluginTest && !Config.DoPluginTest || info.Condition == Condition.AnyHiddenPlugins && !window.hasHiddenPlugins) continue;
                 var updates = kind == Category.UpdateablePlugins ? window.pluginListUpdatable.Count : 0;
                 // 搜索时标出含有匹配结果的分类
-                if (side.Item(info.Name, Categories.CurrentCategoryKind == kind, null, 14, updates == 0 ? null : updates.ToString(), Categories.IsCategoryHighlighted(kind) ? ImGuiColors.DalamudOrange : null, updates > 0)) Categories.CurrentCategoryKind = kind;
+                if (side.Item(Compat.CategoryName(kind, info.Name), Categories.CurrentCategoryKind == kind, null, 14, updates == 0 ? null : updates.ToString(), Categories.IsCategoryHighlighted(kind) ? ImGuiColors.DalamudOrange : null, updates > 0)) Categories.CurrentCategoryKind = kind;
             }
             ImGui.Separator();
         }
@@ -143,29 +142,29 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             if (typeAgain) { ImGui.SetKeyboardFocusHere(); typeAgain = false; }
             ImGui.SetNextItemWidth(width);
             var changed = ImGui.InputTextWithHint("##search", group == Group.Changelog ? "搜索日志" : "搜索插件名称、作者或简介", ref window.searchText, 256, ImGuiInputTextFlags.AutoSelectAll);
-            if (ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape)) window.ClearSearch(); else if (changed) window.ApplySearchChange();
+            if (ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape)) window.ClearSearch(); else if (changed) Compat.SearchChanged(window);
             clear?.Invoke();
         }
         if (plain) return;
-        ImGui.SameLine(); window.DrawPluginSortSelector(sort);
+        ImGui.SameLine(); Compat.SortSelector(window, sort);
         ImGui.SameLine();
         if (ImGui.Button(caption + "###filterButton")) ImGui.OpenPopup("##filter");
         using var popup = ImRaii.Popup("##filter", ImGuiWindowFlags.AlwaysAutoResize);
         if (!popup) return;
         window.DrawPluginFilterPopup();
         ImGui.Separator();
-        // 原版要到“卫月设置 → 插件”里才能改，那里叫“使用库分类”
+        // 国服原版要到“卫月设置 → 插件”里才能改，那里叫“使用库分类”；国际服没有这一项
         if (ImGui.Checkbox("按来源仓库分组", ref grouped))
         {
-            options.Grouped = grouped; options.DalamudGrouped = Config.UseSoilPluginManager = grouped;
-            Config.QueueSave(); save();
+            options.Grouped = grouped;
+            if (Compat.DalamudGrouping is not null) { options.DalamudGrouped = Compat.DalamudGrouping = grouped; Config.QueueSave(); }
+            save();
         }
     }
 
     private void FollowGrouping()
     {
-        var theirs = Config.UseSoilPluginManager;
-        if (options.DalamudGrouped != theirs)
+        if (Compat.DalamudGrouping is { } theirs && options.DalamudGrouped != theirs)
         {
             if (options.DalamudGrouped is not null) options.Grouped = theirs;
             options.DalamudGrouped = theirs; save();
@@ -200,8 +199,8 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
     {
         IEnumerable<Row> rows;
         if (group == Group.Available)
-            rows = window.GatherProxies().Select(x => new Row(x.LocalPlugin, x.RemoteManifest, x.LocalPlugin is null ? null : window.updatesByPlugin.GetValueOrDefault(x.LocalPlugin),
-                x.LocalPlugin is { IsDev: true } ? DevRepo : x.LocalPlugin?.Manifest.InstalledFromUrl ?? x.RemoteManifest!.SourceRepo.PluginMasterUrl));
+            rows = window.GatherProxies().Select(x => new Row(x.LocalPlugin, x.RemoteManifest, x.LocalPlugin is null ? null : Compat.Update(window, x.LocalPlugin),
+                x.LocalPlugin is { IsDev: true } ? DevRepo : Compat.Repo(x.LocalPlugin?.Manifest.InstalledFromUrl ?? x.RemoteManifest!.SourceRepo.PluginMasterUrl)));
         else
         {
             var filter = group == Group.DevTools ? Filter.Dev : category switch
@@ -209,13 +208,13 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
                 Category.IsTesting => Filter.Testing, Category.UpdateablePlugins => Filter.Updateable, Category.EnabledPlugins => Filter.Enabled,
                 Category.DisabledPlugins => Filter.Disabled, Category.IncompatiblePlugins => Filter.Incompatible, Category.FavoritePlugins => Filter.Favorite, _ => Filter.None,
             };
-            rows = window.GatherInstalledPlugins(filter).Select(x => new Row(x.Plugin, x.Remote, x.Update, x.RepoUrl));
+            rows = Compat.Installed(window, filter).Select(x => new Row(x.Plugin, x.Remote, x.Update, Compat.Repo(x.RepoUrl)));
             if (window.sortKind == Sort.EnabledDisabled) rows = ByRunning(rows);
         }
         // 没有版本号的清单无法安装，原版也不显示。
         rows = rows.Where(row => row.Local is not null || (Manager.UseTesting(row.Remote!) ? row.Remote!.TestingAssemblyVersion : row.Remote!.AssemblyVersion) is not null);
         // 用户勾选了按仓库分组才分组
-        return grouped ? [.. PluginInstallerWindow.SortRepositoryGroups(rows.GroupBy(row => row.Repo)).SelectMany(x => x)] : [.. rows];
+        return grouped ? [.. Compat.SortRepos(rows.GroupBy(row => row.Repo)).SelectMany(x => x)] : [.. rows];
     }
 
     // 卫月在插件还没启动完时就按“启用状态”排好了序，启动完也不重排，刚装好或刚启用的插件会一直留在最底下。
@@ -251,9 +250,9 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             if (grouped && row.Repo != repo)
             {
                 repo = row.Repo;
-                RepoHeader(repo, window.collapsedRepoGroups.Contains(repo), rows.Count(x => x.Repo == repo));
+                RepoHeader(repo, Compat.Collapsed(window).Contains(repo), rows.Count(x => x.Repo == repo));
             }
-            if (grouped && window.collapsedRepoGroups.Contains(row.Repo)) continue;
+            if (grouped && Compat.Collapsed(window).Contains(row.Repo)) continue;
             Item(row);
         }
     }
@@ -262,9 +261,9 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
     private void RepoHeader(string repo, bool collapsed, int count)
     {
         var line = ImGui.GetTextLineHeight();
-        if (ImGui.Selectable("##repo" + repo, false, ImGuiSelectableFlags.None, new Vector2(0, line * 1.4f))) { if (collapsed) window.collapsedRepoGroups.Remove(repo); else window.collapsedRepoGroups.Add(repo); }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(repo == DevRepo ? "从本机文件夹加载，不是从仓库安装的\n\n不想分组可以在右上角“筛选”里关掉" : $"这些插件是从这个仓库安装或下载的：\n{repo}\n\n点一下{(collapsed ? "展开" : "收起")}，右键有更多操作\n不想分组可以在右上角“筛选”里关掉");
-        if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##RepoSideBarCtx_" + repo);
+        if (ImGui.Selectable("##repo" + repo, false, ImGuiSelectableFlags.None, new Vector2(0, line * 1.4f))) { if (collapsed) Compat.Collapsed(window).Remove(repo); else Compat.Collapsed(window).Add(repo); }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(repo == DevRepo ? "从本机文件夹加载，不是从仓库安装的\n\n不想分组可以在右上角“筛选”里关掉" : $"这些插件是从这个仓库安装或下载的：\n{repo}\n\n点一下{(collapsed ? "展开" : "收起")}{(Compat.HasRepoMenu ? "，右键有更多操作" : "")}\n不想分组可以在右上角“筛选”里关掉");
+        if (Compat.HasRepoMenu && ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##RepoSideBarCtx_" + repo);
         Vector2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax(); var draw = ImGui.GetWindowDrawList();
         var ink = ImGui.GetColorU32(ImGuiColors.DalamudOrange); Vector2 at = new(min.X + line * .6f, (min.Y + max.Y) * .5f);
         ImGuiP.RenderArrow(draw, at - new Vector2(line * .5f), ink, collapsed ? ImGuiDir.Right : ImGuiDir.Down, 1);
@@ -272,11 +271,8 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         draw.AddText(new(max.X - width, at.Y - line * .5f), ImGui.GetColorU32(ImGuiColors.DalamudGrey), tail);
         Clipped(draw, new(min.X + line * 1.3f, at.Y - line * .5f), max.X - width - 6 * Scale, repo == DevRepo ? "本机的开发版" : "来自 " + RepoName(repo), ink);
         ImGui.Separator();
-        // 置顶、批量启用、批量更新这些操作沿用原版的右键菜单。它和原版画在左侧的竖条写在一起，
-        // 把竖条挪到屏幕外就只剩菜单；缩进是为了抵消它结束时的退格。
-        ImGui.Indent(1);
         var idle = !window.AnyOperationInProgress;
-        window.EndRepoSideBar(new() { RepoUrl = repo, GroupStartScreen = new(-9999), ContentStartY = ImGui.GetCursorPosY(), BarWidthNarrow = 1 });
+        Compat.RepoMenu(window, repo);
         if (idle && window.AnyOperationInProgress) wait.Several();
     }
 
@@ -289,10 +285,10 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         var hub = Array.FindIndex(parts, part => Host(part, "raw.githubusercontent.com") || Host(part, "github.com"));
         var direct = Host(uri.Host, "raw.githubusercontent.com") || Host(uri.Host, "github.com") || Host(uri.Host, "gitee.com");
         var at = direct ? 0 : hub + 1;
-        if ((!direct && hub < 0) || parts.Length < at + 2) return uri.Host;
+        if ((!direct && hub < 0) || parts.Length < at + 2) return repo == Compat.DefaultRepo ? "卫月默认仓库" : uri.Host;
         var name = $"{parts[at]}/{parts[at + 1]}";
-        // 国服卫月自带的默认仓库，大多数插件都从这里来，单独写明
-        if (PluginRepository.DEFAULT_SOIL_REPO_URL.Contains($"/{name}/", StringComparison.OrdinalIgnoreCase)) name = "卫月默认仓库";
+        // 卫月自带的默认仓库，大多数插件都从这里来，单独写明
+        if (Compat.DefaultRepo.Contains($"/{name}/", StringComparison.OrdinalIgnoreCase)) name = "卫月默认仓库";
         return direct ? name : name + "（镜像）";
     }
 
@@ -306,7 +302,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         {
             selected = row.Key; picture = 0;
             // 只有点过的才算看过；自动选中的第一项仍保留“新”标记。
-            if (!PluginInstallerWindow.WasPluginSeen(row.Manifest.InternalName)) { Config.SeenPluginInternalName.Add(row.Manifest.InternalName); Config.QueueSave(); }
+            if (!Compat.Seen(window, row.Manifest.InternalName)) { Config.SeenPluginInternalName.Add(row.Manifest.InternalName); Config.QueueSave(); }
         }
         // 右键也选中这一行，右侧详情和菜单说的才是同一个插件
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) { selected = row.Key; picture = 0; }
@@ -346,7 +342,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         => !string.IsNullOrWhiteSpace(manifest.Punchline) ? manifest.Punchline.ReplaceLineEndings(" ") : manifest.Description?.Split('\r', '\n')[0] ?? "";
 
     private ImTextureID Icon(Row row)
-        => window.imageCache.TryGetIcon(row.Local, row.Manifest, out var icon, out _) && icon is not null ? icon.Handle : window.imageCache.DefaultIcon.Handle;
+        => (Compat.Icon(window.imageCache, row.Local, row.Manifest) ?? window.imageCache.DefaultIcon).Handle;
 
     private static bool LoadFailed(LocalPlugin plugin) => plugin.State is PluginState.LoadError or PluginState.DependencyResolutionFailed;
 
@@ -368,11 +364,11 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             return plugin.IsLoaded ? ("已启用", ImGuiColors.HealerGreen) : ("未加载", ImGuiColors.DalamudGrey);
         }
         if (Unusable(row.Remote!)) return ("不可用", ImGuiColors.DalamudGrey);
-        return PluginInstallerWindow.WasPluginSeen(row.Remote!.InternalName) ? ("", default) : ("新", ImGuiColors.TankBlue);
+        return Compat.Seen(window, row.Remote!.InternalName) ? ("", default) : ("新", ImGuiColors.TankBlue);
     }
 
-    private static bool Unusable(RemotePluginManifest manifest)
-        => PluginInstallerWindow.IsAvailableManifestOutdated(manifest, Manager.UseTesting(manifest)) || PluginInstallerWindow.IsAvailableManifestIncompatible(manifest);
+    private bool Unusable(RemotePluginManifest manifest)
+        => Compat.Outdated(window, manifest) || Compat.Incompatible(window, manifest);
 
     private void Detail(Row row)
     {
@@ -413,11 +409,11 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
 
     private static void Grey(string text) { using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey3)) ImGui.TextWrapped(text); }
 
-    private static string? Problem(Row row)
+    private string? Problem(Row row)
     {
         if (row.Local is not { } plugin)
         {
-            if (PluginInstallerWindow.IsAvailableManifestIncompatible(row.Remote!)) return "需要更新的卫月版本，请重启游戏后再试。";
+            if (Compat.Incompatible(window, row.Remote!)) return "需要更新的卫月版本，请重启游戏后再试。";
             return Unusable(row.Remote!) ? "插件还没有适配当前的卫月版本，请等作者更新。" : null;
         }
         if (plugin.IsBanned) return (string.IsNullOrEmpty(plugin.BanReason) ? "此插件因不兼容被自动禁用。" : $"此插件被自动禁用：{plugin.BanReason}") + (row.Update is null ? "请等作者更新。" : "可以更新到新版。");
@@ -439,10 +435,10 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         window.DrawPluginControlButton(plugin, update);
         // 删除按钮以 SameLine 开头，所以由主页按钮起头另占一行。
         Homepage(plugin.Manifest.RepoUrl);
-        window.DrawDeletePluginButton(plugin);
+        Compat.DeleteButton(window, plugin);
         if (plugin is not LocalDevPlugin dev) return;
         DevSwitches(dev);
-        PluginInstallerWindow.DrawDevPluginValidationIssues(dev);
+        Compat.Issues(window, dev);
     }
 
     // 开发版插件的三个开关。原版是只有图标的红绿按钮，要逐个悬停才知道是什么，也看不出红色是“关”还是“出错”；
@@ -492,8 +488,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
 
     private void Pictures(Row row)
     {
-        if (!window.imageCache.TryGetImages(row.Local, row.Manifest, out var all)) return;
-        var images = all.Where(x => x is not null).ToArray();
+        var images = Compat.Images(window.imageCache, row.Local, row.Manifest).Where(x => x is not null).ToArray();
         if (images.Length == 0) return;
         ImGuiHelpers.ScaledDummy(4);
         picture = Math.Clamp(picture, 0, images.Length - 1);
@@ -573,7 +568,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
     private void Source(Row row)
     {
         ImGuiHelpers.ScaledDummy(6);
-        var source = row.Local is { IsDev: true } dev ? dev.DllFile.FullName : row.Local?.Manifest.InstalledFromUrl ?? row.Remote!.SourceRepo.PluginMasterUrl;
+        var source = row.Local is { IsDev: true } dev ? dev.DllFile.FullName : Compat.Repo(row.Local?.Manifest.InstalledFromUrl ?? row.Remote!.SourceRepo.PluginMasterUrl);
         Grey("来源：" + source);
         Copy("复制来源", source);
     }
