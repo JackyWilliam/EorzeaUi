@@ -85,7 +85,8 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             {
                 if (open) Categories.CurrentCategoryKind = group.Categories[0]; else Categories.CurrentGroupKind = group.GroupKind;
             }
-            if (open) foreach (var kind in group.Categories)
+            // 国际服更新插件时，后台线程会直接重排“所有插件”的分类，不管这边是不是正在画，所以先复制一份
+            if (open) foreach (var kind in group.Categories.ToArray())
             {
                 var info = Categories.CategoryList.First(x => x.CategoryKind == kind);
                 if (info.Condition == Condition.DoPluginTest && !Config.DoPluginTest || info.Condition == Condition.AnyHiddenPlugins && !window.hasHiddenPlugins) continue;
@@ -95,6 +96,15 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
             }
             ImGui.Separator();
         }
+    }
+
+    // 合集页是卫月原来的代码，编辑合集时每画一个插件都要等一次插件列表的锁。更新插件时后台占着它、又在等安装器的锁，
+    // 而安装器的锁正在我们手上，一等就卡死（卫月国际服原版也会）。所以只试着拿，拿不到这一帧就不画，下一帧再来。
+    private void Collections()
+    {
+        if (!Manager.pluginListLock.TryEnter()) { ImGui.TextDisabled(T("正在刷新……")); return; }
+        try { window.profileManagerWidget.Draw(); }
+        finally { Manager.pluginListLock.Exit(); }
     }
 
     private void Body()
@@ -113,7 +123,7 @@ internal sealed class InstallerView(PluginInstallerWindow window, GameArt art, Q
         {
             using var page = ImRaii.Child("##page", Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding);
             if (!page) return;
-            if (profiles) window.profileManagerWidget.Draw();
+            if (profiles) Collections();
             else if (category == Category.IconTester) window.DrawImageTester();
             else window.DrawChangelogList(category != Category.PluginChangelogs, category != Category.DalamudChangelogs);
             return;

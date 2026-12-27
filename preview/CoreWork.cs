@@ -235,6 +235,7 @@ internal static unsafe partial class CoreWork
         // 分开跑时每一组各用一个进程，几组可以同时进行
         if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
+        if (only is null or "freeze") Racing(installer); // 单独一组：真卡死时只结束这一个进程
         if (only is "words") { system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide); Words(ui, hooks, box, panel, guide, core, game, style); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个；界面断言 {asserts} 次"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -747,6 +748,60 @@ internal static unsafe partial class CoreWork
         Run(PluginInstallerWindow.LoadingIndicatorKind.DisablingSingle, "停用", 40);
         Run(PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll, "全部更新", 48);
         installer.loadingIndicatorKind = rest; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(6); Service<DalamudConfiguration>.Get().ReduceMotions = true;
+    }
+
+    // 更新插件时，后台线程先占住插件列表的锁，再通知安装器换列表，那一步要用安装器的锁。画面这边正占着安装器的锁，
+    // 所以绘制途中只要等一下插件列表的锁，两边就互相等下去，游戏卡死（国际服 0.8.0.0 及以前会这样）。
+    private static void Racing(PluginInstallerWindow installer)
+    {
+        var manager = Service<PluginManager>.Get(); var groups = installer.categoryManager; var (kind, group, category) = (installer.loadingIndicatorKind, groups.CurrentGroupKind, groups.CurrentCategoryKind);
+        var lists = (installer.pluginListInstalled, installer.pluginListUpdatable, installer.pluginListAvailable); long drawn = 0, last = -1; var stuck = 0; var stop = false;
+        using var alarm = new Timer(_ =>
+        {
+            var now = Interlocked.Read(ref drawn); stuck = now == last ? stuck + 1 : 0; last = now;
+            // 真的卡死时主线程再也不会回来，只能在这里报告并结束
+            if (stuck >= 4 && !Volatile.Read(ref stop)) { Console.WriteLine($"卡死: 更新途中画到第 {now} 帧后画面停住"); Console.Out.Flush(); Environment.Exit(5); }
+        }, null, 1000, 1000);
+        installer.IsOpen = true; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress;
+        int notified = 0, retried = 0;
+        var worker = new Thread(() => { while (!Volatile.Read(ref stop)) { using (manager.GetSyncScope()) { Thread.Sleep(2); installer.OnInstalledPluginsChanged(); } notified++; Thread.Sleep(1); } }) { IsBackground = true }; worker.Start();
+        // 合集编辑页是卫月原来的代码，每个插件都要取一次列表。底部的“更新插件”在这一页也能点。
+        var profiles = installer.profileManagerWidget; var owner = Service<ProfileManager>.Get(); var config = Service<DalamudConfiguration>.Get(); var enabled = config.ProfilesEnabled; config.ProfilesEnabled = true; config.ProfilesHasSeenTutorial = true;
+        var sample = owner.AddNewProfile(); foreach (var entry in owner.DefaultProfile.modelV1.Plugins.Take(6)) sample.modelV1.Plugins.Add(entry); var edited = sample.Guid;
+        void Edit(bool on) { Set(profiles, "mode", Enum.ToObject(typeof(ProfileManagerWidget).GetNestedType("Mode", BindingFlags.NonPublic)!, on ? 1 : 0)); Set(profiles, "editingProfileGuid", on ? edited : null); }
+        foreach (var way in new[] { PluginInstallerWindow.LoadingIndicatorKind.UpdatingSingle, PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll, PluginInstallerWindow.LoadingIndicatorKind.Installing })
+        {
+            groups.CurrentGroupKind = way == PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll ? PluginCategoryManager.GroupKind.Installed : PluginCategoryManager.GroupKind.Available;
+            installer.loadingIndicatorKind = way; for (var i = 0; i < 160; i++) { Idle(1); Interlocked.Increment(ref drawn); if (Has("正在刷新……")) retried++; }
+        }
+        Console.WriteLine($"更新途中整个窗口变成“正在刷新”: {retried} 帧（应为 0）");
+        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.PluginProfiles; Edit(true); var edits = 0;
+        for (var i = 0; i < 120; i++) { Idle(1); Interlocked.Increment(ref drawn); if (Has("背包搜索")) edits++; }
+        Console.WriteLine($"更新途中合集编辑页: 120 帧里有 {edits} 帧画出了插件"); Edit(false);
+        Volatile.Write(ref stop, true); worker.Join(); Console.WriteLine($"更新途中不卡死: 画了 {drawn} 帧，后台换了 {notified} 次列表");
+
+        // 插件列表一直被占着时，逐页看画面会不会停下来等。更新时会停在哪一页由用户决定，每一页都要能画。
+        void Held(string name)
+        {
+            using var held = new ManualResetEventSlim(); using var release = new ManualResetEventSlim(); var waited = false;
+            var holder = new Thread(() => { using (manager.GetSyncScope()) { held.Set(); waited = !release.Wait(700); } }) { IsBackground = true }; holder.Start(); held.Wait();
+            Idle(3); release.Set(); holder.Join(); Console.WriteLine($"列表被占着时 {name}: {(waited ? "画面在等" : "照常画")}");
+        }
+        foreach (var (g, c, name) in new[]
+        {
+            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.All, "已安装"), (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.UpdateablePlugins, "可更新"),
+            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.PluginProfiles, "合集"), (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.All, "所有插件"),
+            (PluginCategoryManager.GroupKind.Changelog, PluginCategoryManager.CategoryKind.PluginChangelogs, "更新日志"),
+        })
+        {
+            groups.CurrentGroupKind = g; groups.CurrentCategoryKind = c; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(50); Held(name);
+            installer.loadingIndicatorKind = PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress; Idle(20); Held(name + "，正在更新");
+        }
+        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.PluginProfiles; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Edit(true); Idle(60); Held("合集编辑");
+        Idle(4); Console.WriteLine($"平时合集编辑页画出了插件={Has("背包搜索")}"); Shot("合集编辑"); Edit(false);
+        owner.profiles.Remove(sample); config.SavedProfiles?.Remove(sample.Model); config.ProfilesEnabled = enabled;
+        (installer.pluginListInstalled, installer.pluginListUpdatable, installer.pluginListAvailable) = lists;
+        installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; installer.loadingIndicatorKind = kind; groups.CurrentGroupKind = group; groups.CurrentCategoryKind = category; Idle(60);
     }
 
     private static void Search(DalamudInterface ui, SearchBox box, OptionsWindow panel, Options options, SearchHotkey hotkey, CoreWindows core)

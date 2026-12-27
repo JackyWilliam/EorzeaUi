@@ -33,6 +33,9 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
     public void Several() => several = true;
 
     private static PluginManager Manager => Service<PluginManager>.Get();
+    // 看安装器自己的那份列表，不能用 Manager.InstalledPlugins：那要等插件列表的锁。更新插件时后台线程正占着它，又在等安装器的锁，
+    // 而画到这里时安装器的锁在我们手上，两边互相等，国际服会直接卡死。
+    private List<LocalPlugin> Installed => window.pluginListInstalled;
 
     // target 是右侧正在看的插件。安装器里的操作都是对它做的，卫月自己不记录正在处理哪一个。
     public void Draw(string? target)
@@ -75,7 +78,7 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
     private void Describe(Kind kind)
     {
         // 两个插件交接的空档里留着上一个名字，文字和窗口高度才不会来回跳
-        var moving = latest = Manager.InstalledPlugins.FirstOrDefault(x => x.State is PluginState.Loading or PluginState.Unloading)?.Name ?? latest;
+        var moving = latest = Installed.FirstOrDefault(x => x.State is PluginState.Loading or PluginState.Unloading)?.Name ?? latest;
         count = null; detail = about.Length > 0 ? about : moving;
         switch (kind)
         {
@@ -86,13 +89,13 @@ internal sealed class WaitDialog(PluginInstallerWindow window, GameArt art)
             case Kind.UpdatingAll:
                 title = T("正在更新插件"); detail = moving;
                 // 卫月没有把进度传出来，按已经换成新版本的插件来数
-                var done = batch.Count(update => Manager.InstalledPlugins.Any(x => x.EffectiveWorkingPluginId == update.InstalledPlugin.EffectiveWorkingPluginId && x.EffectiveVersion == update.EffectiveVersion));
+                var done = batch.Count(update => Installed.Any(x => x.EffectiveWorkingPluginId == update.InstalledPlugin.EffectiveWorkingPluginId && x.EffectiveVersion == update.EffectiveVersion));
                 if (batch.Count > 1) count = (done, batch.Count); else if (batch.Count == 1) detail = batch[0].InstalledPlugin.Name;
                 break;
             case Kind.ProfilesLoading: title = T("正在应用插件合集"); detail = moving; break;
             case Kind.Manager when !Manager.PluginsReady && Manager.ReposReady:
                 title = T("正在加载已安装的插件"); detail = moving;
-                count = Count(Manager.InstalledPlugins, x => x.State is PluginState.Loaded or PluginState.LoadError or PluginState.Loading, x => x.State == PluginState.Loading);
+                count = Count(Installed, x => x.State is PluginState.Loaded or PluginState.LoadError or PluginState.Loading, x => x.State == PluginState.Loading);
                 break;
             case Kind.Manager when Manager.PluginsReady && !Manager.ReposReady:
                 title = T("正在加载插件仓库"); detail = "";
