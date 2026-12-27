@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Utility.Raii;
 
 namespace EorzeaUi;
 
@@ -59,7 +60,8 @@ internal sealed unsafe class SkinHooks
     private readonly CollapseFn? collapse; private readonly ScrollFn? scroll; private readonly TabBarFn? tabBar; private readonly TabSizeFn? tabSize; private readonly TabBackFn? tabBack; private readonly TabLabelFn? tabLabel;
     private readonly SliderFn? slider; private readonly TallSliderFn? tallSlider; private readonly SliderBehaviorFn? sliderBehavior; private readonly SelectableFn? selectable; private readonly TreeFn? tree;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void PushColorFn(int slot, Vector4* color);
-    private readonly PushColorFn? pushColor;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void TitleRectFn(Vector4* rect, ImGuiWindow* window);
+    private readonly PushColorFn? pushColor; private readonly TitleRectFn? titleRect;
     private readonly SeparatorFn? separator; private readonly RenderFn? render; private readonly EndFn? end; private readonly NumberFn? number; private readonly InputFn? input;
     // 正在画的、插件自己配成深色的窗口和菜单，以及画它之前的颜色。里面可以再开菜单，所以是一摞。
     private readonly Stack<(uint Window, bool Paper, List<(int Slot, Vector4 Color)> Saved)> night = new();
@@ -120,6 +122,7 @@ internal sealed unsafe class SkinHooks
         write = On<WriteFn>("ImFont_RenderText", OnWrite);
         end = On<EndFn>("igEnd", OnEnd);
         pushColor = On<PushColorFn>("igPushStyleColor_Vec4", OnPushColor, true);
+        titleRect = On<TitleRectFn>("ImGuiWindow_TitleBarRect", OnTitleRect, true);
     }
 
     // 直接改样式再还原，不用 Push/Pop：Begin 会记录样式栈深度，跨 Begin 压栈会让插件的栈检查对不上。
@@ -264,6 +267,7 @@ internal sealed unsafe class SkinHooks
     // 一帧画完、提交之前，处理调用方后画的内容。只改顶点的颜色和位置，不动绘制命令，表格合并各列也不受影响。
     private void OnRender()
     {
+        Tighten(); titled = null;
         if (Enabled && pendingFrame == ImGui.GetFrameCount()) Safe(() => { foreach (var item in pending) Finish(item); });
         pending.Clear();
         if (Enabled && !unreadable)
@@ -285,6 +289,7 @@ internal sealed unsafe class SkinHooks
     // 所有文字最后都走到这里，只记下写了哪一段顶点
     private void OnWrite(ImFont* font, ImDrawList* list, float size, Vector2* at, uint color, Vector4* clip, byte* begin, byte* end, float wrap, byte fine)
     {
+        if (loose && TitleIcon(list, color, begin, end)) return;
         var start = list->VtxBuffer.Size; write!(font, list, size, at, color, clip, begin, end, wrap, fine);
         if (Enabled && !unreadable) readable.Note(new(list), start);
     }
@@ -570,6 +575,13 @@ internal sealed unsafe class SkinHooks
         {
             // 与原函数的中心算法相同
             var center = pos + new Vector2(font * .5f, font * .5f * scale);
+            // 标题栏的收起箭头和旁边的按钮同一套；它的点击区在这之前刚登记好，指着和按下从那里看
+            if (inTitle)
+            {
+                var id = Context.LastItemData.ID; var half = GameArt.TitleHalf((char)FontAwesomeIcon.ChevronDown); center = Whole(center) - new Vector2(0, .5f * s);
+                art.Icon(new(list), (char)((ImGuiDir)direction == ImGuiDir.Down ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight), center - half, center + half, Context.ActiveId == id, Context.HoveredId == id, false, false, null);
+                return;
+            }
             // 箭头按钮的底是深色的，深浅由它外面的颜色判断不出来，看最后一个控件是不是箭头按钮的方形。
             var item = Context.LastItemData.Rect; var onButton = !inTitle && !inHeader && Math.Abs(item.Max.X - item.Min.X - (item.Max.Y - item.Min.Y)) < 1 && Vector2.Distance((item.Min + item.Max) * .5f, center) < font * .4f;
             art.Arrow(new(list), Whole(center), (ImGuiDir)direction, inHeader ? GameArt.ArrowKind.Circle : onButton ? GameArt.ArrowKind.Light : GameArt.ArrowKind.Dark, s * (scale < .8f ? .85f : 1));
@@ -631,10 +643,13 @@ internal sealed unsafe class SkinHooks
 
     private void OnEnd()
     {
+        if (titled != null && Current.Handle == titled) { Tighten(); titled = null; }
         var mine = night.Count > 0 && Current.ID == night.Peek().Window;
         if (InNotice) { Safe(FinishNotice); notice = 0; }
         end!();
         if (mine) Dawn();
+        // 指着标题栏按钮时会先弹出提示，再接着画左边的按钮
+        if (titled != null && !loose && Current.Handle == titled) Loosen();
     }
 
     // 正在画的那条卫月通知。通知按深色底设计，文字、进度和按钮的颜色都写死在卫月里，换成纸面后要逐样换掉。
@@ -710,6 +725,7 @@ internal sealed unsafe class SkinHooks
 
     private byte OnBegin(byte* name, byte* open, int flags)
     {
+        Tighten();
         if (!Enabled) return begin!(name, open, flags);
         var kind = (ImGuiWindowFlags)flags;
         // 弹出层、提示和模态窗口都用 PopupBg；嵌套菜单同时带有子窗口标记，要先按弹出层算。
@@ -733,7 +749,7 @@ internal sealed unsafe class SkinHooks
         else
         {
             next.Flags &= ~ImGuiNextWindowDataFlags.HasBgAlpha;
-            inTitle = true;
+            inTitle = true; closable = open != null;
             try { using (new Hidden([ImGuiCol.WindowBg, ImGuiCol.PopupBg, ImGuiCol.TitleBg, ImGuiCol.TitleBgActive, ImGuiCol.TitleBgCollapsed, ImGuiCol.Border])) result = begin!(name, open, flags); }
             finally { inTitle = false; }
         }
@@ -803,30 +819,84 @@ internal sealed unsafe class SkinHooks
         for (var i = 0; i < draw.CmdBuffer.Size; i++) { var command = draw.CmdBuffer[i]; command.IdxOffset = offset; offset += command.ElemCount; draw.CmdBuffer[i] = command; }
     }
 
-    // 本皮肤的内边距比卫月原版宽，标题栏按钮会跟着往里挪，而卫月自己加的菜单按钮位置是按原版算的，两个就叠在一起。
-    // 把关闭和折叠按钮挪回原版的位置，点击范围也一起挪。原版两个按钮紧挨着，游戏的图标更大，再各让开一两像素。
-    private float TitleShift(float apart) => inTitle ? Math.Max(0, ImGui.GetStyle().FramePadding.X - 4 * GameArt.Scale) + apart * GameArt.Scale : 0;
+    // 标题栏右端从右往左是关闭、收起，再往左是卫月和插件加的按钮。原版的中心只隔 16 到 20，换成游戏图标就挤在一起，这里统一拉开到 24 左右。
+    // 收起按钮的点击范围原来按本皮肤的宽内边距算，会盖住关闭按钮的左半边，所以同时收窄到正好一格。
+    private bool closable;
+    private byte TitleButton(uint id, Vector2* pos, int slot, int before, Func<nint, byte> call, out Vector2 center)
+    {
+        var s = GameArt.Scale; var font = ImGui.GetFontSize(); ref var padding = ref ImGui.GetStyle().Handle->FramePadding; var wide = padding;
+        // ImGui 传来的位置是从标题栏右边往左数的，反推出右边在哪里
+        var right = pos->X + wide.X * 2 + font * (before + 1);
+        center = Whole(new(right - (12 + 24 * slot) * s, pos->Y + wide.Y + font * .5f));
+        padding.X = 4 * s;
+        var at = center - padding - new Vector2(font * .5f);
+        try { return call((nint)(&at)); } finally { ImGui.GetStyle().Handle->FramePadding = wide; }
+    }
+
+    // 卫月画附加按钮前会先问标题栏的范围，只有这一处会调用这个导出函数，正好用来知道“现在开始画附加按钮了”。
+    // 按钮间距取自样式，画的时候临时放宽，别的窗口开始或这个窗口结束时还原。
+    private bool loose; private ImGuiWindow* titled; private Vector2 snug; private Vector4 glow, press;
+    private void OnTitleRect(Vector4* rect, ImGuiWindow* window)
+    {
+        titleRect!(rect, window);
+        var current = Current;
+        if (!Enabled || loose || inTitle || current.IsNull || current.Handle != window || !skinned.Contains(new ImGuiWindowPtr(window->RootWindow).ID)) return;
+        titled = window; Loosen();
+    }
+
+    private void Loosen()
+    {
+        var style = ImGui.GetStyle().Handle; var colors = ImGui.GetStyle().Colors;
+        snug = style->ItemInnerSpacing; glow = colors[(int)ImGuiCol.ButtonHovered]; press = colors[(int)ImGuiCol.ButtonActive];
+        style->ItemInnerSpacing.X = 10 * GameArt.Scale;
+        // 原版指着时垫一个平涂的圆，游戏图标自己会变亮，不需要
+        colors[(int)ImGuiCol.ButtonHovered] = colors[(int)ImGuiCol.ButtonActive] = Vector4.Zero;
+        loose = true;
+    }
+
+    private void Tighten()
+    {
+        if (!loose) return;
+        loose = false;
+        var colors = ImGui.GetStyle().Colors; ImGui.GetStyle().Handle->ItemInnerSpacing = snug; colors[(int)ImGuiCol.ButtonHovered] = glow; colors[(int)ImGuiCol.ButtonActive] = press;
+    }
+
+    // 附加按钮的图标原来是一个图标字体的字，换成和关闭按钮同一套的游戏圆按钮。
+    private bool TitleIcon(ImDrawList* list, uint color, byte* begin, byte* end)
+    {
+        // 图标字体的字都在私用区，UTF-8 正好三个字节
+        if (end - begin != 3 || Encoding.UTF8.GetString(begin, 3) is not [>= '\ue000' and <= '\uf8ff' and var icon]) return false;
+        var item = Context.LastItemData; var plain = color == ImGui.GetColorU32(ImGuiCol.Text);
+        // 画圆按钮时也会写字，先放下标记，免得又绕回这里
+        loose = false;
+        Safe(() =>
+        {
+            using var font = ImRaii.PushFont(UiBuilder.IconFont);
+            var center = Whole((item.Rect.Min + item.Rect.Max) * .5f); var half = GameArt.TitleHalf(icon);
+            center.Y -= .5f * GameArt.Scale;
+            art.Icon(new(list), icon, center - half, center + half, Context.ActiveId == item.ID, Context.HoveredId == item.ID, false, false, plain ? null : ImGui.ColorConvertU32ToFloat4(color));
+        });
+        loose = true;
+        return true;
+    }
 
     private byte OnClose(uint id, Vector2* pos)
     {
         if (!Skinning) return close!(id, pos);
-        var at = *pos + new Vector2(TitleShift(1.5f), 0); var moved = at; var bar = inTitle;
+        var bar = inTitle; var center = *pos + ImGui.GetStyle().FramePadding + new Vector2(ImGui.GetFontSize() * .5f);
         byte pressed;
-        using (new Hidden([ImGuiCol.Text, ImGuiCol.ButtonHovered, ImGuiCol.ButtonActive])) pressed = close!(id, &moved);
-        Safe(() =>
-        {
-            var center = at + ImGui.GetStyle().FramePadding + new Vector2(ImGui.GetFontSize() * .5f);
-            // 游戏原尺寸是 28（可见约 20），但卫月标题栏按钮之间只隔 16 到 18，用原尺寸会叠住旁边的按钮。
-            art.Close(ImGui.GetWindowDrawList(), Whole(center), (bar ? 23 : 18) * GameArt.Scale, Context.ActiveId == id, Context.HoveredId == id);
-        });
+        using (new Hidden([ImGuiCol.Text, ImGuiCol.ButtonHovered, ImGuiCol.ButtonActive])) pressed = bar ? TitleButton(id, pos, 0, 0, at => close!(id, (Vector2*)at), out center) : close!(id, pos);
+        // 游戏原尺寸是 28（可见约 20），卫月的标题栏比游戏的矮，按比例缩小。
+        var middle = Whole(center); Safe(() => art.Close(ImGui.GetWindowDrawList(), middle, (bar ? 23 : 18) * GameArt.Scale, Context.ActiveId == id, Context.HoveredId == id));
         return pressed;
     }
 
     private byte OnCollapse(uint id, Vector2* pos, void* node)
     {
         if (!Skinning) return collapse!(id, pos, node);
-        var at = *pos + new Vector2(TitleShift(-2), 0);
-        using (new Hidden([ImGuiCol.ButtonHovered, ImGuiCol.ButtonActive])) return collapse!(id, &at, node);
+        // 没有关闭按钮的窗口，收起按钮就在最右边
+        var slot = closable ? 1 : 0;
+        using (new Hidden([ImGuiCol.ButtonHovered, ImGuiCol.ButtonActive])) return inTitle ? TitleButton(id, pos, slot, slot, at => collapse!(id, (Vector2*)at, node), out _) : collapse!(id, pos, node);
     }
 
     private List<Action>? thumbs;

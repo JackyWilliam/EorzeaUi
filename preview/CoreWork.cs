@@ -231,7 +231,7 @@ internal static unsafe class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
@@ -310,6 +310,32 @@ internal static unsafe class CoreWork
             ImGui.SetNextItemWidth(44); ImGui.InputText("窄文字框", ref Name, 60); ImGui.SetNextItemWidth(60); ImGui.DragInt("窄拖动条", ref Count);
             ImGui.EndGroup();
         }
+    }
+
+    // 标题栏按钮：插件自己加的齿轮和红心、卫月的菜单、收起、关闭
+    private sealed class Titled : Window
+    {
+        public int Gear; public Titled() : base("标题栏按钮很多的插件")
+        {
+            TitleBarButtons.Add(new() { Icon = Dalamud.Interface.FontAwesomeIcon.Heart, IconColor = new Vector4(.86f, .2f, .2f, 1), IconOffset = new(2, 1), Priority = 2, Click = _ => { }, ShowTooltip = () => ImGui.SetTooltip("支持作者") });
+            TitleBarButtons.Add(new() { Icon = Dalamud.Interface.FontAwesomeIcon.Cog, IconOffset = new(2, 1), Priority = 1, Click = _ => Gear++, ShowTooltip = () => ImGui.SetTooltip("插件设置") });
+        }
+        public override void Draw() { ImGui.Text("正文"); ImGui.Button("普通按钮"); }
+    }
+
+    private static void TitleBar(PluginInstallerWindow installer)
+    {
+        installer.IsOpen = false; var config = Service<DalamudConfiguration>.Get(); var usual = config.EnablePluginUiAdditionalOptions; config.EnablePluginUiAdditionalOptions = true;
+        var other = new Titled { IsOpen = true, Position = new(40, 40), Size = new(420, 180), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("标题栏-平时");
+        var right = 460f; float[] at = [right - 12, right - 36, right - 60, right - 86, right - 112]; var style = (ImGui.GetStyle().ItemInnerSpacing, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonHovered], ImGui.GetStyle().FramePadding);
+        foreach (var (name, i) in new[] { "关闭", "收起", "菜单", "红心", "齿轮" }.Select((x, i) => (x, i))) { for (var n = 0; n < 6; n++) Frame(new(at[i], 54)); Shot("标题栏-指着" + name); }
+        Click(at[4], 54); Console.WriteLine($"标题栏点齿轮: {other.Gear} 次（应为 1）");
+        Click(at[2], 54); Idle(4); Shot("标题栏-菜单打开"); Console.WriteLine($"标题栏点菜单: 弹出={ImGui.GetCurrentContext().OpenPopupStack.Size > 0}（应为 True）"); Click(700, 600); Idle(4);
+        Click(at[1], 54); Idle(4); Shot("标题栏-收起后"); Console.WriteLine($"标题栏点收起: 收起={ImGuiP.FindWindowByName(other.WindowName).Collapsed}（应为 True）"); Click(at[1], 54); Idle(4); Console.WriteLine($"再点一次: 收起={ImGuiP.FindWindowByName(other.WindowName).Collapsed}（应为 False）");
+        // 原来收起按钮的点击范围盖着关闭按钮的左半边，点那里会变成收起
+        Click(at[0] - 7, 54); Idle(4); Console.WriteLine($"点关闭按钮的左边缘: 打开={other.IsOpen}（应为 False）");
+        Console.WriteLine($"标题栏画完样式还原: {style == (ImGui.GetStyle().ItemInnerSpacing, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonHovered], ImGui.GetStyle().FramePadding)}（应为 True）");
+        system.RemoveWindow(other); config.EnablePluginUiAdditionalOptions = usual; installer.IsOpen = true; Idle(6);
     }
 
     private static void Others(PluginInstallerWindow installer)

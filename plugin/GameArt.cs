@@ -160,6 +160,9 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     private static Dictionary<char, Round> Map(params (string Icons, int X, int Y)[] rows)
         => rows.SelectMany(row => row.Icons.Select(icon => (icon, new Round(new(row.X, row.Y), row.Y >= 112 ? 24 : 28)))).ToDictionary(x => x.icon, x => x.Item2);
 
+    // 标题栏上圆按钮的半高：可见的圆和旁边的关闭按钮一样大。游戏没有的图标画在拼出来的圆底上，那种底略大一圈，相应缩小。
+    public static Vector2 TitleHalf(char icon) => new((RoundFor(icon) is null ? 7 : 7.4f) * Scale);
+
     public static Round? RoundFor(char icon) => Rounds.TryGetValue(icon, out var cell) ? cell : null;
 
     // 圆形图标按钮的位置和贴图坐标。圆心比格子中心高 0.7，按圆心对齐。
