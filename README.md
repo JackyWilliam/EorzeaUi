@@ -4,7 +4,7 @@
 
 卫月（Dalamud）插件：把卫月和其他插件的窗口换成 FF14 原版界面的样子，并重新排版卫月自带的窗口，另带一个快捷搜索。
 
-国服和国际服的卫月（Dalamud API 15）都支持。安装包里有两份界面，启动时看清是哪一边的卫月，自动用对应的那份，不用选。国服在游戏里用过；国际服目前只做过离线检查。
+国服和国际服的卫月（Dalamud API 15）都支持。安装包里有两份界面，启动时看清是哪一边的卫月，自动用对应的那份，不用选。国服要卫月 15.0.5.0 或更新的版本，更旧的安装器结构不同，会自动用回卫月原来的窗口。
 
 ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。
 
@@ -34,9 +34,9 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 | 目录 | 内容 |
 | --- | --- |
 | `loader/` | 卫月直接加载的入口，只负责认出是国服还是国际服，再加载对应的那份界面 |
-| `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方都在 `Windows/Compat.cs` |
+| `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方只放在 `Windows/Compat.cs` 和 `Windows/InstallerCn.cs`、`Windows/InstallerGlobal.cs`：后两个各自对接一边的插件安装器，都实现 `Windows/Installer.cs` 里的接口，画面只认接口 |
 | `plugin/lang/` | 各语言的译文。源码里直接写中文，这里按中文原文对照；改了中文，每个文件里对应的那一条也要改 |
-| `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片 |
+| `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片。两边安装器内部结构不同，造测试数据的部分分在 `ProbeCn.cs` 和 `ProbeGlobal.cs` |
 | `publicize/` | 生成只供编译使用的 Dalamud 引用，让编译器能检查对内部成员的调用 |
 | `uldprobe/` | 从游戏布局文件里读标准控件的尺寸和切片 |
 

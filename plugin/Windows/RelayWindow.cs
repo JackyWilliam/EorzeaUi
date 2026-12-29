@@ -20,7 +20,7 @@ namespace EorzeaUi.Windows
     // 顶替卫月自带窗口在窗口列表里的位置：开关、焦点、大小、打开和关闭时的处理全部转给原窗口，只有画面换成新的排版。
     // 这样命令、标题菜单和其他插件照旧操作原窗口，换回去时也不丢状态。不用 Harmony 打补丁，
     // 因为再带一份 Harmony 会多挂一层 JIT 钩子，国服卫月已经为此和加固插件冲突过。
-    internal sealed class RelayWindow(IWindow inner, Action draw, Action<Exception> fail, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null) : IWindow
+    internal sealed class RelayWindow(IWindow inner, Action draw, Action<Exception> fail, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null, Vector2? least = null) : IWindow
     {
         private int failures;
         private long pause;
@@ -51,9 +51,10 @@ namespace EorzeaUi.Windows
         public bool DisableFadeInFadeOut { get => inner.DisableFadeInFadeOut; set => inner.DisableFadeInFadeOut = value; }
         public Vector2? Position { get => inner.Position; set => inner.Position = value; }
         public ImGuiCond PositionCondition { get => inner.PositionCondition; set => inner.PositionCondition = value; }
-        public Vector2? Size { get => inner.Size; set => inner.Size = value; }
+        // 原窗口的排版可能比新排版窄，而且每帧都会重设自己的大小范围，只能在读的时候放宽到新排版要的最小值
+        public Vector2? Size { get => least is { } wide && inner.Size is { } size ? Vector2.Max(size, wide) : inner.Size; set => inner.Size = value; }
         public ImGuiCond SizeCondition { get => inner.SizeCondition; set => inner.SizeCondition = value; }
-        public WindowSizeConstraints? SizeConstraints { get => inner.SizeConstraints; set => inner.SizeConstraints = value; }
+        public WindowSizeConstraints? SizeConstraints { get => least is { } wide && inner.SizeConstraints is { } limits ? limits with { MinimumSize = Vector2.Max(limits.MinimumSize, wide) } : inner.SizeConstraints; set => inner.SizeConstraints = value; }
         public bool? Collapsed { get => inner.Collapsed; set => inner.Collapsed = value; }
         public ImGuiCond CollapsedCondition { get => inner.CollapsedCondition; set => inner.CollapsedCondition = value; }
         public ImGuiWindowFlags Flags { get => inner.Flags; set => inner.Flags = value; }

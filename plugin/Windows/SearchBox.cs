@@ -188,6 +188,7 @@ internal sealed class SearchBox : Window
         yield return Page("已安装插件", "插件安装器", "管理 停用 删除 installed", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins), FontAwesomeIcon.Check);
         yield return Page("可更新插件", "插件安装器", "更新 update", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.UpdateablePlugins), FontAwesomeIcon.Download);
         yield return Page("更新日志", "插件安装器", "changelog", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.Changelogs), FontAwesomeIcon.FileAlt);
+        if (Compat.Repositories is { } repositories) yield return Page("插件仓库", "插件安装器", "第三方 添加 网址 库 repo", () => repositories(ui), FontAwesomeIcon.BoxOpen);
         yield return Page("卫月设置", "打开设置窗口", "选项 settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettings(); });
         foreach (var tab in ui.settingsWindow.tabs) yield return Page(Compat.ShortName(tab), "卫月设置", tab.Title + " settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(tab.Kind); }); // 留着上次的搜索词会一直停在搜索结果上
         yield return Page("日志窗口", "查看卫月和插件的日志", "log console 报错", () => ui.OpenLogWindow(), FontAwesomeIcon.FileAlt);
@@ -408,11 +409,11 @@ internal sealed class SearchBox : Window
         }
         // 名称在左、说明靠右。名称优先，说明只用剩下的地方。
         var title = min.X + 50 * s; var name = Math.Min(ImGui.CalcTextSize(entry.Title).X, right - title);
-        InstallerView.Clipped(draw, new(title, text), right, entry.Title, ImGui.GetColorU32(ImGuiCol.Text));
+        Short.Draw(draw, new(title, text), right, entry.Title, ImGui.GetColorU32(ImGuiCol.Text));
         var room = right - title - name - 24 * s;
         if (room < 60 * s) return;
         var where = Math.Min(room, ImGui.CalcTextSize(entry.Where).X);
-        InstallerView.Clipped(draw, new(right - where, text), right + 1, entry.Where, ImGui.GetColorU32(ImGuiColors.DalamudGrey));
+        Short.Draw(draw, new(right - where, text), right + 1, entry.Where, ImGui.GetColorU32(ImGuiColors.DalamudGrey));
     }
 
     private static ImTextureID? Picture(Entry entry)

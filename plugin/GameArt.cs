@@ -259,11 +259,14 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     // 开关：游戏里没有这种控件，照搬 DACT 艾欧泽亚皮肤的画法（DactUi.DrawToggle）：34×20 的胶囊，开是橙色，圆点白色。
     public static void Switch(ImDrawListPtr draw, Vector2 center, bool on, bool hovered) => Switch(draw, center, on ? 1f : 0, hovered);
 
+    // 打开时胶囊的底色。卫月自己画的开关也用它，同一个窗口里才不会有两种颜色
+    public static readonly Vector4 SwitchOn = new(.92f, .51f, .07f, 1);
+
     // on 是 0 到 1 之间的位置，圆点滑过去的途中颜色也跟着过渡
     public static void Switch(ImDrawListPtr draw, Vector2 center, float on, bool hovered)
     {
         var s = Scale; Vector2 size = new Vector2(34, 20) * s, min = Whole(center - size * .5f), max = min + size;
-        draw.AddRectFilled(min, max, U32(Vector4.Lerp(new(.84f, .78f, .69f, 1), new(.92f, .51f, .07f, 1), on)), 10 * s);
+        draw.AddRectFilled(min, max, U32(Vector4.Lerp(new(.84f, .78f, .69f, 1), SwitchOn, on)), 10 * s);
         draw.AddRectFilled(min + new Vector2(s), new(max.X - s, min.Y + size.Y * .55f), U32(Vector4.Lerp(new(.91f, .86f, .78f, 1), new(1, .62f, .16f, 1), on)), 9 * s, ImDrawFlags.RoundCornersTop);
         draw.AddRect(min, max, U32(new(.45f, .33f, .2f, .55f)), 10 * s, ImDrawFlags.None, Math.Max(1, s));
         if (hovered) draw.AddRectFilled(min, max, Glow, 10 * s);

@@ -66,6 +66,9 @@ internal static unsafe partial class CoreWork
         throw new MissingFieldException(target.GetType().Name, name);
     }
 
+    // 插件的状态从它自己的入口改，国服才会照实际情况通知安装器
+    private static void Turn(LocalPlugin plugin, PluginState state) => typeof(LocalPlugin).GetProperty("State")!.SetValue(plugin, state);
+
     // 已加载的插件都有主窗口和设置窗口，这样“打开”“设置”按钮也会出现。
     private static Dalamud.Plugin.DalamudPluginInterface Interface()
     {
@@ -79,6 +82,7 @@ internal static unsafe partial class CoreWork
     private static string output = "";
     private static bool down;
     private static int thrown;
+    private static IProbe probe = null!;
 
     private static void Frame(Vector2 mouse, bool press = false)
     {
@@ -246,7 +250,7 @@ internal static unsafe partial class CoreWork
         Entrances(ui, box, options, hotkey); Waiting(installer); Extra(ui); Search(ui, box, panel, options, hotkey, core);
         // 编辑样式时皮肤会让开，搜索框和等待对话框要能用普通颜色画
         system.AddWindow(box); hooks.Enabled = false; Idle(); box.ToggleSearch(); Idle(12); Shot("皮肤让开-搜索"); box.ToggleSearch(); Idle(12);
-        installer.IsOpen = true; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress; Idle(40); Shot("皮肤让开-等待"); installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(60);
+        installer.IsOpen = true; probe.Start(Job.Disable); Idle(40); Shot("皮肤让开-等待"); probe.Rest(); Idle(60);
         guide.IsOpen = true; Idle(6); Shot("皮肤让开-说明"); guide.IsOpen = false; Idle();
         hooks.Enabled = true; system.RemoveWindow(box); Idle();
         installer.IsOpen = true; Idle(6);
@@ -391,20 +395,20 @@ internal static unsafe partial class CoreWork
     private static void Updating(PluginInstallerWindow installer, CoreWindows core, GameArt art, QuickSearch quick)
     {
         bool Ours() => system.Windows.Any(x => x is RelayWindow);
-        var groups = installer.categoryManager; var (group, category) = (groups.CurrentGroupKind, groups.CurrentCategoryKind);
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Available; Idle(6); Shot("可更新-分组收起");
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; Idle(6); Shot("可更新-列表");
-        var plugin = installer.pluginListUpdatable[0].InstalledPlugin; Tap(plugin.Name); Shot("可更新-选中");
+        var restore = probe.Remember();
+        probe.Show(Page.Available); Idle(6); Shot("可更新-分组收起");
+        probe.Show(Page.Installed); Idle(6); Shot("可更新-列表");
+        var plugin = probe.Updatable; Tap(plugin.Name); Shot("可更新-选中");
         Set(plugin, "disposed", true); Idle(8); Shot("可更新-更新中"); Console.WriteLine($"更新中: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}"); Set(plugin, "disposed", false); Idle(4);
         Console.WriteLine($"更新完: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}");
         // 偶发的错误先重试；一直失败才换回原版，关掉再打开就能恢复
-        core.Update(false); var told = 0; var mine = new CoreWindows(art, quick, new Options { Grouped = true }, () => { }, _ => told++); mine.Update(true); Idle(4); var updates = installer.pluginListUpdatable;
-        Set(installer, "pluginListUpdatable", null); Idle(4); Console.WriteLine($"偶发错误时重试: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}"); Set(installer, "pluginListUpdatable", updates);
+        core.Update(false); var told = 0; var mine = new CoreWindows(art, quick, new Options { Grouped = true }, () => { }, _ => told++); mine.Update(true); Idle(4);
+        probe.Break(true); Idle(4); Console.WriteLine($"偶发错误时重试: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}"); probe.Break(false);
         Thread.Sleep(550); Idle(4); mine.Update(true); Console.WriteLine($"重试之后: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}，报告 {told} 次");
-        Set(installer, "pluginListUpdatable", null); for (var i = 0; i < 5; i++) { Idle(2); Thread.Sleep(510); } Set(installer, "pluginListUpdatable", updates);
+        probe.Break(true); for (var i = 0; i < 5; i++) { Idle(2); Thread.Sleep(510); } probe.Break(false);
         mine.Update(true); Idle(4); Console.WriteLine($"一直失败后换回: 仍是新窗口={Ours()}，报告 {told} 次");
         mine.Update(false); mine.Update(true); Idle(4); Console.WriteLine($"关掉再打开后换回: 仍是新窗口={Ours()}"); mine.Update(false); core.Update(true);
-        (groups.CurrentGroupKind, groups.CurrentCategoryKind) = (group, category); Idle(6);
+        restore(); Idle(6);
     }
 
     // 用户的默认字体是游戏字体，汉字分在好几张贴图上，一行字会占好几条绘制命令。测试字体全在一张上，这里把一半的字挪到第二张，才测得出这类问题。
@@ -509,7 +513,7 @@ internal static unsafe partial class CoreWork
         installer.IsOpen = false; var other = new WrathLike { IsOpen = true, Position = new(40, 40), Size = new(700, 420), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("Wrath-平时");
         foreach (var name in new[] { "自动循环", "关于" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("Wrath-" + name); }
         for (var i = 0; i < 12; i++) Frame(other.Fold); Shot("Wrath-收起");
-        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); Shot("底部-平时"); foreach (var name in new[] { "所有插件", "更新日志" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("侧栏-" + name); } foreach (var name in new[] { "更新插件", "刷新列表" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("底部-" + name); }
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); Shot("底部-平时"); foreach (var (text, name) in new[] { (Shelf, "所有插件"), (LastGroup, "更新日志") }) { var at = TextAt(text); for (var i = 0; i < 12; i++) Frame(at); Shot("侧栏-" + name); } foreach (var name in new[] { "更新插件", "刷新列表" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("底部-" + name); }
     }
 
     // 右下角的通知用卫月自己的代码画，文字颜色在它里面写死了，只有真的跑一遍才看得出清不清楚
@@ -737,45 +741,44 @@ internal static unsafe partial class CoreWork
     // 停用、更新时的等待对话框
     private static void Waiting(PluginInstallerWindow installer)
     {
-        installer.IsOpen = true; installer.Position = new(20, 20); installer.Size = new(1140, 760); Idle(6); var rest = installer.loadingIndicatorKind; Service<DalamudConfiguration>.Get().ReduceMotions = false;
-        void Run(PluginInstallerWindow.LoadingIndicatorKind kind, string name, int frames)
+        installer.IsOpen = true; installer.Position = new(20, 20); installer.Size = new(1140, 760); Idle(6); var restore = probe.Remember(); Service<DalamudConfiguration>.Get().ReduceMotions = false;
+        void Run(Job job, string name, int frames)
         {
-            installer.loadingIndicatorKind = kind; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress; Idle(frames); Console.WriteLine($"{name}: 对话框={Has("正在停用插件") || Has("正在更新插件")}"); Shot("等待-" + name);
-            var before = installer.categoryManager.CurrentGroupKind; if (frames > 12) { Tap("更新日志"); Console.WriteLine("  期间点左侧没有反应=" + (before == installer.categoryManager.CurrentGroupKind)); }
-            installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Complete; Idle(3); Console.WriteLine($"  刚结束时对话框={Has("正在停用插件") || Has("正在更新插件")}"); Idle(60); Console.WriteLine($"  之后对话框={Has("正在停用插件") || Has("正在更新插件")}");
+            probe.Start(job); Idle(frames); Console.WriteLine($"{name}: 对话框={Has("正在停用插件") || Has("正在更新插件")}"); Shot("等待-" + name);
+            var before = probe.Opened; if (frames > 12) { Tap(LastGroup); Console.WriteLine("  期间点左侧没有反应=" + (before == probe.Opened)); }
+            probe.Finish(); Idle(3); Console.WriteLine($"  刚结束时对话框={Has("正在停用插件") || Has("正在更新插件")}"); Idle(60); Console.WriteLine($"  之后对话框={Has("正在停用插件") || Has("正在更新插件")}");
         }
-        Run(PluginInstallerWindow.LoadingIndicatorKind.DisablingSingle, "很快就完成", 6);
-        Run(PluginInstallerWindow.LoadingIndicatorKind.DisablingSingle, "停用", 40);
-        Run(PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll, "全部更新", 48);
-        installer.loadingIndicatorKind = rest; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(6); Service<DalamudConfiguration>.Get().ReduceMotions = true;
+        Run(Job.Disable, "很快就完成", 6);
+        Run(Job.Disable, "停用", 40);
+        Run(Job.UpdateAll, "全部更新", 48);
+        restore(); probe.Rest(); Idle(6); Service<DalamudConfiguration>.Get().ReduceMotions = true;
     }
 
     // 更新插件时，后台线程先占住插件列表的锁，再通知安装器换列表，那一步要用安装器的锁。画面这边正占着安装器的锁，
     // 所以绘制途中只要等一下插件列表的锁，两边就互相等下去，游戏卡死（国际服 0.8.0.0 及以前会这样）。
     private static void Racing(PluginInstallerWindow installer)
     {
-        var manager = Service<PluginManager>.Get(); var groups = installer.categoryManager; var (kind, group, category) = (installer.loadingIndicatorKind, groups.CurrentGroupKind, groups.CurrentCategoryKind);
-        var lists = (installer.pluginListInstalled, installer.pluginListUpdatable, installer.pluginListAvailable); long drawn = 0, last = -1; var stuck = 0; var stop = false;
+        var manager = Service<PluginManager>.Get(); var restore = probe.Remember(); long drawn = 0, last = -1; var stuck = 0; var stop = false;
         using var alarm = new Timer(_ =>
         {
             var now = Interlocked.Read(ref drawn); stuck = now == last ? stuck + 1 : 0; last = now;
             // 真的卡死时主线程再也不会回来，只能在这里报告并结束
             if (stuck >= 4 && !Volatile.Read(ref stop)) { Console.WriteLine($"卡死: 更新途中画到第 {now} 帧后画面停住"); Console.Out.Flush(); Environment.Exit(5); }
         }, null, 1000, 1000);
-        installer.IsOpen = true; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress;
+        installer.IsOpen = true; probe.Start(Job.Update);
         int notified = 0, retried = 0;
-        var worker = new Thread(() => { while (!Volatile.Read(ref stop)) { using (manager.GetSyncScope()) { Thread.Sleep(2); installer.OnInstalledPluginsChanged(); } notified++; Thread.Sleep(1); } }) { IsBackground = true }; worker.Start();
+        var worker = new Thread(() => { while (!Volatile.Read(ref stop)) { probe.Change(manager); notified++; Thread.Sleep(1); } }) { IsBackground = true }; worker.Start();
         // 合集编辑页是卫月原来的代码，每个插件都要取一次列表。底部的“更新插件”在这一页也能点。
-        var profiles = installer.profileManagerWidget; var owner = Service<ProfileManager>.Get(); var config = Service<DalamudConfiguration>.Get(); var enabled = config.ProfilesEnabled; config.ProfilesEnabled = true; config.ProfilesHasSeenTutorial = true;
-        var sample = owner.AddNewProfile(); foreach (var entry in owner.DefaultProfile.modelV1.Plugins.Take(6)) sample.modelV1.Plugins.Add(entry); var edited = sample.Guid;
-        void Edit(bool on) { Set(profiles, "mode", Enum.ToObject(typeof(ProfileManagerWidget).GetNestedType("Mode", BindingFlags.NonPublic)!, on ? 1 : 0)); Set(profiles, "editingProfileGuid", on ? edited : null); }
-        foreach (var way in new[] { PluginInstallerWindow.LoadingIndicatorKind.UpdatingSingle, PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll, PluginInstallerWindow.LoadingIndicatorKind.Installing })
+        var owner = Service<ProfileManager>.Get(); var config = Service<DalamudConfiguration>.Get(); var enabled = config.ProfilesEnabled; config.ProfilesEnabled = true; config.ProfilesHasSeenTutorial = true;
+        var sample = owner.AddNewProfile(); foreach (var entry in Probe.Wanted(owner).Take(6)) sample.modelV1.Plugins.Add(entry); var edited = sample.Guid;
+        void Edit(bool on) => probe.Edit(on ? edited : null);
+        foreach (var way in new[] { Job.Update, Job.UpdateAll, Job.Install })
         {
-            groups.CurrentGroupKind = way == PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll ? PluginCategoryManager.GroupKind.Installed : PluginCategoryManager.GroupKind.Available;
-            installer.loadingIndicatorKind = way; for (var i = 0; i < 160; i++) { Idle(1); Interlocked.Increment(ref drawn); if (Has("正在刷新……")) retried++; }
+            probe.Show(way == Job.UpdateAll ? Page.Installed : Page.Available); probe.Start(way);
+            for (var i = 0; i < 160; i++) { Idle(1); Interlocked.Increment(ref drawn); if (Has("正在刷新……")) retried++; }
         }
         Console.WriteLine($"更新途中整个窗口变成“正在刷新”: {retried} 帧（应为 0）");
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.PluginProfiles; Edit(true); var edits = 0;
+        probe.Show(Page.Collections); Edit(true); var edits = 0;
         for (var i = 0; i < 120; i++) { Idle(1); Interlocked.Increment(ref drawn); if (Has("背包搜索")) edits++; }
         Console.WriteLine($"更新途中合集编辑页: 120 帧里有 {edits} 帧画出了插件"); Edit(false);
         Volatile.Write(ref stop, true); worker.Join(); Console.WriteLine($"更新途中不卡死: 画了 {drawn} 帧，后台换了 {notified} 次列表");
@@ -787,21 +790,15 @@ internal static unsafe partial class CoreWork
             var holder = new Thread(() => { using (manager.GetSyncScope()) { held.Set(); waited = !release.Wait(700); } }) { IsBackground = true }; holder.Start(); held.Wait();
             Idle(3); release.Set(); holder.Join(); Console.WriteLine($"列表被占着时 {name}: {(waited ? "画面在等" : "照常画")}");
         }
-        foreach (var (g, c, name) in new[]
+        foreach (var (page, name) in new[] { (Page.Installed, "已安装"), (Page.Updatable, "可更新"), (Page.Collections, "合集"), (Page.Available, "所有插件"), (Page.Changelog, "更新日志") })
         {
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.All, "已安装"), (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.UpdateablePlugins, "可更新"),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.PluginProfiles, "合集"), (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.All, "所有插件"),
-            (PluginCategoryManager.GroupKind.Changelog, PluginCategoryManager.CategoryKind.PluginChangelogs, "更新日志"),
-        })
-        {
-            groups.CurrentGroupKind = g; groups.CurrentCategoryKind = c; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(50); Held(name);
-            installer.loadingIndicatorKind = PluginInstallerWindow.LoadingIndicatorKind.UpdatingAll; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress; Idle(20); Held(name + "，正在更新");
+            probe.Show(page); probe.Rest(); Idle(50); Held(name);
+            probe.Start(Job.UpdateAll); Idle(20); Held(name + "，正在更新");
         }
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.PluginProfiles; installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Edit(true); Idle(60); Held("合集编辑");
+        probe.Show(Page.Collections); probe.Rest(); Edit(true); Idle(60); Held("合集编辑");
         Idle(4); Console.WriteLine($"平时合集编辑页画出了插件={Has("背包搜索")}"); Shot("合集编辑"); Edit(false);
         owner.profiles.Remove(sample); config.SavedProfiles?.Remove(sample.Model); config.ProfilesEnabled = enabled;
-        (installer.pluginListInstalled, installer.pluginListUpdatable, installer.pluginListAvailable) = lists;
-        installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; installer.loadingIndicatorKind = kind; groups.CurrentGroupKind = group; groups.CurrentCategoryKind = category; Idle(60);
+        probe.Rest(); restore(); Idle(60);
     }
 
     private static void Search(DalamudInterface ui, SearchBox box, OptionsWindow panel, Options options, SearchHotkey hotkey, CoreWindows core)
@@ -872,7 +869,7 @@ internal static unsafe partial class CoreWork
 
         foreach (var word in new[] { "更新", "字体", "示例" }) { box.Find(word); Console.WriteLine($"说明里的例子“{word}”: {List()}"); }
 
-        box.ToggleSearch(); Idle(8); Type("仓库"); Press(ImGuiKey.Enter); Idle(4); Console.WriteLine($"搜“仓库”回车: 分类={ui.settingsWindow.tabs.FirstOrDefault(x => x.IsOpen)?.Kind}，列表 {List()}"); ui.settingsWindow.IsOpen = false; Idle();
+        box.ToggleSearch(); Idle(8); Type("仓库"); Press(ImGuiKey.Enter); Idle(4); Console.WriteLine($"搜“仓库”回车: 分类={ui.settingsWindow.tabs.FirstOrDefault(x => x.IsOpen)?.Kind}，安装器={probe.Opened}，列表 {List()}"); ui.settingsWindow.IsOpen = false; Idle();
         Shared(box, List, Type);
 
         // 快捷键：按住只触发一次，修饰键多了少了都不触发，录制后用新按键。
@@ -979,8 +976,7 @@ internal static unsafe partial class CoreWork
     // 已安装列表的排序、搜索框的小叉、默认不分组
     private static void Listing(PluginInstallerWindow installer, CoreWindows core, Options options)
     {
-        var groups = installer.categoryManager; var config = Service<DalamudConfiguration>.Get();
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.All;
+        var config = Service<DalamudConfiguration>.Get(); probe.Show(Page.Installed);
         // 新装的人：卫月的开关是开的，本插件还没记过
         Compat.DalamudGrouping = true; options.Grouped = new Options().Grouped; options.DalamudGrouped = null; Idle(6);
         bool Headed() => texts.Any(x => x.Text.StartsWith("来自 ") || x.Text == "本机的开发版");
@@ -990,47 +986,40 @@ internal static unsafe partial class CoreWork
         Group(options, false); Idle(); Console.WriteLine($"再改回不分组后={Headed()}（应为 False）");
 
         // 重现真实的先后：插件还没启动完，卫月就排好了序，之后才变成已启动，而且不再通知
-        var kind = installer.sortKind; installer.sortKind = PluginInstallerWindow.PluginSortKind.EnabledDisabled;
-        var names = installer.pluginListInstalled.Select(x => x.Manifest.Name).ToList(); var late = installer.pluginListInstalled.First(x => x.State == PluginState.Unloaded); var name = late.Manifest.Name;
+        var restore = probe.Remember(); probe.SortByState();
+        var names = probe.Installed.Select(x => x.Manifest.Name).ToList(); var late = probe.Installed.First(x => x.State == PluginState.Unloaded); var name = late.Manifest.Name;
         string Shown() => string.Join(" ", texts.Where(x => names.Contains(x.Text) && x.At.X < 640).OrderBy(x => x.At.Y).Select(x => x.Text));
-        installer.ResortPlugins(); Idle(6); Console.WriteLine($"启动前: {Shown()}");
-        var wanted = Service<ProfileManager>.Get().DefaultProfile.modelV1.Plugins.First(x => x.InternalName == late.InternalName); wanted.IsEnabled = true;
+        probe.Resort(); Idle(6); Console.WriteLine($"启动前: {Shown()}");
+        var wanted = Probe.Wanted(Service<ProfileManager>.Get()).First(x => x.InternalName == late.InternalName); wanted.IsEnabled = true; probe.Tell();
         // 启用的过程中先不动，做完才换位置
-        installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.InProgress; Set(late, "State", PluginState.Loaded); Idle(6); Console.WriteLine($"启用还没做完时: {Shown()}");
+        probe.Start(Job.Update); Turn(late, PluginState.Loaded); Idle(6); Console.WriteLine($"启用还没做完时: {Shown()}");
         core.Update(false); Idle(2); core.Update(true); Idle(6); Console.WriteLine($"还没做完就第一次显示: {Shown()}");
-        installer.enableDisableStatus = PluginInstallerWindow.OperationStatus.Idle; Idle(6); Console.WriteLine($"“{name}”启动后: {Shown()}"); Shot("列表-启用状态");
-        Console.WriteLine($"卫月自己的列表里它排第 {installer.pluginListInstalled.IndexOf(late) + 1}，共 {names.Count} 个；已启动 {installer.pluginListInstalled.Count(x => x.IsLoaded)} 个");
-        config.PinnedPluginInternalName.Add(late.InternalName); Idle(3); Console.WriteLine($"置顶后第一个是它={Shown().StartsWith(name)}"); config.PinnedPluginInternalName.Clear();
-        Set(late, "State", PluginState.Unloaded); wanted.IsEnabled = false; Idle(6); Console.WriteLine($"停用后: {Shown()}"); installer.sortKind = kind; installer.ResortPlugins(); Idle();
+        probe.Rest(); Idle(6); Console.WriteLine($"“{name}”启动后: {Shown()}"); Shot("列表-启用状态");
+        Console.WriteLine($"卫月自己的列表里它排第 {probe.Installed.ToList().IndexOf(late) + 1}，共 {names.Count} 个；已启动 {probe.Installed.Count(x => x.IsLoaded)} 个");
+        config.PinnedPluginInternalName.Add(late.InternalName); probe.Tell(); Idle(3); Console.WriteLine($"置顶后第一个是它={Shown().StartsWith(name)}"); config.PinnedPluginInternalName.Clear();
+        Turn(late, PluginState.Unloaded); wanted.IsEnabled = false; probe.Tell(); Idle(6); Console.WriteLine($"停用后: {Shown()}"); restore(); probe.Resort(); Idle();
 
         Vector2 cross = new(937, 71);
-        Click(500, 71); foreach (var letter in "战斗") { io.AddInputCharacter(letter); Frame(Away); } Idle(); Console.WriteLine($"打字后搜索=“{installer.searchText}”"); Shot("搜索-有叉");
-        for (var i = 0; i < 6; i++) Frame(cross); Shot("搜索-指着叉"); Click(cross.X, cross.Y); Console.WriteLine($"点叉后搜索=“{installer.searchText}”（应为空）"); Shot("搜索-清空后");
-        io.AddInputCharacter('图'); Idle(); Console.WriteLine($"不点输入框接着打字=“{installer.searchText}”（应为 图）");
+        Click(500, 71); foreach (var letter in "战斗") { io.AddInputCharacter(letter); Frame(Away); } Idle(); Console.WriteLine($"打字后搜索=“{probe.Search}”"); Shot("搜索-有叉");
+        for (var i = 0; i < 6; i++) Frame(cross); Shot("搜索-指着叉"); Click(cross.X, cross.Y); Console.WriteLine($"点叉后搜索=“{probe.Search}”（应为空）"); Shot("搜索-清空后");
+        io.AddInputCharacter('图'); Idle(); Console.WriteLine($"不点输入框接着打字=“{probe.Search}”（应为 图）");
         // 正在输入时 ImGui 用的是自己的缓冲，要先离开输入框，换进去的长文字才算数
-        Click(900, 700); installer.searchText = string.Concat(Enumerable.Repeat("名字很长的插件", 12)); Compat.SearchChanged(installer); Idle(); Shot("搜索-很长"); Click(500, 71); Shot("搜索-很长-输入中"); Console.WriteLine($"长文字还在={installer.searchText.Length}（应为 84）"); Click(cross.X, cross.Y); Console.WriteLine($"很长时点叉后=“{installer.searchText}”（应为空）");
-        Click(900, 700); Click(cross.X, cross.Y); io.AddInputCharacter('a'); Idle(); Console.WriteLine($"没有字时点右端仍能打字=“{installer.searchText}”（应为 a）"); installer.ClearSearch(); Click(900, 700);
+        Click(900, 700); probe.Search = string.Concat(Enumerable.Repeat("名字很长的插件", 12)); Idle(); Shot("搜索-很长"); Click(500, 71); Shot("搜索-很长-输入中"); Console.WriteLine($"长文字还在={probe.Search.Length}（应为 84）"); Click(cross.X, cross.Y); Console.WriteLine($"很长时点叉后=“{probe.Search}”（应为空）");
+        Click(900, 700); Click(cross.X, cross.Y); io.AddInputCharacter('a'); Idle(); Console.WriteLine($"没有字时点右端仍能打字=“{probe.Search}”（应为 a）"); installer.ClearSearch(); Click(900, 700);
         options.Grouped = true; Compat.DalamudGrouping = true; options.DalamudGrouped = Compat.DalamudGrouping; Idle();
     }
 
     private static void Scenario(PluginInstallerWindow installer, SettingsWindow settings, CoreWindows core, Options options)
     {
-        var groups = installer.categoryManager;
-        foreach (var (group, category, name) in new[]
+        foreach (var (page, name) in new[] { (Page.Installed, "已安装"), (Page.Updatable, "可更新"), (Page.Favorites, "收藏为空"), (Page.Collections, "合集"), (Page.Changelog, "更新日志"), (Page.Available, "所有插件") })
         {
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.All, "已安装"),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.UpdateablePlugins, "可更新"),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.FavoritePlugins, "收藏为空"),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.PluginProfiles, "合集"),
-            (PluginCategoryManager.GroupKind.Changelog, PluginCategoryManager.CategoryKind.PluginChangelogs, "更新日志"),
-            (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.All, "所有插件"),
-        }) {
-            groups.CurrentGroupKind = group; groups.CurrentCategoryKind = category; Idle(6);
-            if (group == PluginCategoryManager.GroupKind.Changelog) { SpinWait.SpinUntil(() => installer.dalamudChangelogManager?.Changelogs is not null, 3000); Idle(2); }
+            probe.Show(page); Idle(6);
+            if (page == Page.Changelog) { SpinWait.SpinUntil(() => probe.ChangelogsLoaded, 3000); Idle(2); }
             Shot("安装器-" + name);
         }
+        foreach (var (name, enter, leave) in probe.Extra) { enter(); Idle(8); Shot("安装器-" + name); if (leave is null) continue; Tap(leave); Idle(4); Console.WriteLine($"关掉“{name}”后按钮还在={Has(leave)}"); }
 
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; groups.CurrentCategoryKind = PluginCategoryManager.CategoryKind.All; Idle(6);
+        probe.Show(Page.Installed); Idle(6);
         Tap("示例战斗统计"); Idle(4); Shot("复制-命令"); var command = texts.Select(x => x.Text).First(x => x.StartsWith("/sample"));
         ImGui.SetClipboardText(""); Tap(command); Console.WriteLine($"点命令按钮 {command}: 剪贴板=“{ImGui.GetClipboardText()}”，显示已复制={Has("已复制")}"); Shot("复制-点过"); Thread.Sleep(1600); Idle(); Console.WriteLine("之后变回命令=" + (Has(command) && !Has("已复制")));
         // 说明里每条带后缀的命令都要有自己的按钮，点了复制的是那一条
@@ -1043,7 +1032,7 @@ internal static unsafe partial class CoreWork
         // 说明变长以后，下面几个按钮要滚下去才点得到
         var spot = TextAt("命令"); for (var i = 0; i < 40; i++) { ImGui.GetIO().AddMouseWheelEvent(0, -1); Frame(spot); } Idle(4); Shot("复制-滚到底");
         if (cut is not null) { ImGui.SetClipboardText(""); Tap(cut); Console.WriteLine("太长的命令复制到: " + ImGui.GetClipboardText()); }
-        Tap("复制来源"); Console.WriteLine("复制来源: " + ImGui.GetClipboardText()); groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Available; Idle(6);
+        Tap("复制来源"); Console.WriteLine("复制来源: " + ImGui.GetClipboardText()); probe.Show(Page.Available); Idle(6);
 
         // 用鼠标真实点击：选中未安装的插件、右键菜单、折叠仓库、筛选、搜索。
         var config = Service<DalamudConfiguration>.Get();
@@ -1054,28 +1043,28 @@ internal static unsafe partial class CoreWork
             "https://raw.githubusercontent.com/AtmoOmen/DalamudPlugins/main/pluginmaster.json", "https://gh.atmoomen.top/raw.githubusercontent.com/AtmoOmen/DalamudPlugins/main/pluginmaster.json",
             "https://gh.atmoomen.top/raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json", "https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json",
             "https://gitee.com/chainya/almond-plugins-cn/raw/master/pluginmaster.json", "https://puni.sh/api/repository/erdelf", "https://love.puni.sh/ment.json", "https://raw.githubusercontent.com/only", "不是网址",
-        }) Console.WriteLine($"仓库名: {EorzeaUi.Windows.InstallerView.RepoName(url)}  <- {url}");
-        const string group1 = "来自 plugins.example.com"; var pin = TextAt(group1);
-        Tap(group1); Shot("操作-折叠仓库"); Console.WriteLine($"点标题后收起={!Has("聊天翻译")}"); Tap(group1); Console.WriteLine($"再点后展开={Compat.Collapsed(installer).Count == 0}"); // 国际服排序不同，展开的内容可能在屏幕外
+        }) Console.WriteLine($"仓库名: {EorzeaUi.Windows.RepoNames.Of(url)}  <- {url}");
+        const string group1 = "来自 plugins.example.com"; var pin = TextAt(group1); string All() => string.Join("|", texts.Select(x => x.Text)); var open = All();
+        Tap(group1); Shot("操作-折叠仓库"); Console.WriteLine($"点标题后收起={!Has("聊天翻译")}"); Tap(group1); Console.WriteLine($"再点后展开={open == All()}"); // 展开的内容可能在屏幕外，所以和收起之前整个画面的文字比
 #if !GLOBAL
-        pin = TextAt(group1); Right(pin.X, pin.Y); Idle(3); Shot("操作-仓库右键"); Tap("置顶该插件库"); Console.WriteLine($"右键置顶: {string.Join(",", config.PinnedRepoUrls)}"); config.PinnedRepoUrls.Clear(); Idle(3);
+        pin = TextAt(group1); Right(pin.X, pin.Y); Idle(3); Shot("操作-仓库右键"); Tap("置顶仓库"); Console.WriteLine($"右键置顶: {string.Join(",", config.PinnedRepoUrls)}"); config.PinnedRepoUrls.Clear(); Idle(3);
 #endif
         for (var i = 0; i < 20; i++) Frame(pin); Shot("悬停-分组标题"); var item = TextAt("传送收藏"); for (var i = 0; i < 20; i++) Frame(item); Shot("悬停-插件"); var picked = TextAt(FirstPicked); for (var i = 0; i < 20; i++) Frame(picked); Shot("悬停-选中的插件");
         Click(1026, 71); for (var i = 0; i < 20; i++) Frame(new(1010, 130)); Shot("悬停-下拉"); Click(900, 700);
         Tap("筛选"); Shot("操作-筛选"); Tap("按来源仓库分组"); Click(900, 700); Shot("操作-关掉分组"); Console.WriteLine($"关掉后还有分组标题={Has(group1)}，设置={Compat.DalamudGrouping ?? options.Grouped}");
         Tap("筛选"); Tap("按来源仓库分组"); Click(900, 700); Console.WriteLine($"重新打开后有分组标题={Has(group1)}，设置={Compat.DalamudGrouping ?? options.Grouped}");
-        var hidden = installer.showUnsupportedPlugins; installer.showUnsupportedPlugins = true; installer.searchText = "插件"; Compat.SearchChanged(installer); Idle(); Shot("操作-搜索旧版插件");
-        installer.searchText = "没有这个"; Compat.SearchChanged(installer); Idle(); Shot("操作-搜索无结果"); installer.ClearSearch(); installer.showUnsupportedPlugins = hidden;
-        Click(100, 111); Console.WriteLine("点击侧栏后的分组: " + groups.CurrentGroupKind);
+        var hidden = probe.Unsupported; probe.Unsupported = true; probe.Search = "插件"; Idle(); Shot("操作-搜索旧版插件");
+        probe.Search = "没有这个"; Idle(); Shot("操作-搜索无结果"); installer.ClearSearch(); probe.Unsupported = hidden;
+        Click(100, 111); Console.WriteLine("点击侧栏后的分组: " + probe.Opened);
         Group(options, false); Idle(); Shot("操作-不按仓库分组"); Group(options, true);
         Listing(installer, core, options);
         installer.Size = new(830, 570); Idle(); Shot("边界-最小窗口");
         installer.Size = new(760, 500); io.FontGlobalScale = 1.5f; Idle(6); Shot("边界-字号150%"); io.FontGlobalScale = 1; installer.Size = new(1140, 760); Idle();
-        groups.CurrentGroupKind = PluginCategoryManager.GroupKind.DevTools; Idle(6); Shot("安装器-开发版插件"); groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Installed; Idle();
+        probe.Show(Page.Dev); Idle(6); Shot("安装器-开发版插件"); probe.Show(Page.Installed); Idle();
         var plugins = Service<PluginManager>.Get();
         Set(plugins, "PluginsReady", false); Idle(); Shot("状态-加载中"); Set(plugins, "PluginsReady", true);
-        Set(plugins, "SafeMode", true); groups.CurrentGroupKind = PluginCategoryManager.GroupKind.Available; Idle(); Shot("状态-安全模式"); Set(plugins, "SafeMode", false);
-        var stuck = plugins.Repos[1]; Set(stuck, "State", PluginRepositoryState.Fail); Idle(); Shot("状态-仓库失败"); Set(stuck, "State", PluginRepositoryState.Success);
+        Set(plugins, "SafeMode", true); probe.Tell(); probe.Show(Page.Available); Idle(); Shot("状态-安全模式"); Set(plugins, "SafeMode", false); probe.Tell();
+        var stuck = plugins.Repos[1]; Set(stuck, "State", PluginRepositoryState.Fail); probe.Tell(); Idle(); Shot("状态-仓库失败"); Set(stuck, "State", PluginRepositoryState.Success); probe.Tell();
 
         installer.IsOpen = false; Idle();
         var sizes = new SizesWindow { IsOpen = true, Position = new(20, 20), Size = new(1000, 740), SizeCondition = ImGuiCond.Always }; system.AddWindow(sizes);
@@ -1138,8 +1127,7 @@ internal static unsafe partial class CoreWork
         Service<DalamudAssetManager>.Provide(art);
         var images = Blank<PluginImageCache>();
         Set(images, "dalamudAssetManager", art);
-        var iconMap = new ConcurrentDictionary<string, PluginImageCache.LoadedIcon?>(); Set(images, "pluginIconMap", iconMap);
-        var imageMap = new ConcurrentDictionary<string, IDalamudTextureWrap?[]?>(); Set(images, "pluginImagesMap", imageMap);
+        var pictures = new Pictures(); foreach (var (name, value) in pictures.Fields) Set(images, name, value);
         Service<PluginImageCache>.Provide(images);
 
         var profiles = new ProfileManager(config); Service<ProfileManager>.Provide(profiles);
@@ -1147,11 +1135,15 @@ internal static unsafe partial class CoreWork
         foreach (var (name, value) in new (string, object?)[]
         {
             ("pluginListLock", new Lock()), ("bannedPlugins", Array.Empty<BannedPlugin>()), ("configuration", config), ("profileManager", profiles),
-            ("PluginsReady", true), ("repoRefreshTask", Task.CompletedTask),
+            ("PluginsReady", true),
             ("PluginConfigs", new Dalamud.Configuration.PluginConfigurations(Path.Combine(output, "configs"))),
         }) Set(plugins, name, value);
-#if !GLOBAL
-        Set(plugins, "HasLoadedRepos", true); Set(plugins, "repoRefreshLock", new Lock()); Set(plugins, "lastRepoRefresh", DateTimeOffset.Now);
+#if GLOBAL
+        Set(plugins, "repoRefreshTask", Task.CompletedTask);
+#else
+        Set(plugins, "HasLoadedRepos", true); Set(plugins, "OperationTracker", new PluginOperationTracker(6));
+        foreach (var name in new[] { "testingOptInLock", "repoSyncLock" }) Set(plugins, name, new Lock());
+        Set(plugins, "activeRepoTasks", new ConcurrentDictionary<PluginRepository, Task>()); Set(plugins, "repoReloadSemaphore", new SemaphoreSlim(10, 10)); Set(plugins, "devPluginOpLock", new SemaphoreSlim(1, 1));
 #endif
         Service<PluginManager>.Provide(plugins);
 
@@ -1160,6 +1152,8 @@ internal static unsafe partial class CoreWork
             var repo = Blank<PluginRepository>(); Set(repo, "PluginMasterUrl", url);
 #if GLOBAL
             Set(repo, "IsThirdParty", url != MainRepo);
+#else
+            Set(repo, "LastSuccessfulRefresh", DateTimeOffset.UtcNow); Set(repo, "PluginMaster", new List<RemotePluginManifest>().AsReadOnly()); // 刚刷新过的仓库，打开安装器时不会再去下载
 #endif
             Set(repo, "IsEnabled", true); Set(repo, "State", PluginRepositoryState.Success); return repo;
         }).ToList();
@@ -1180,8 +1174,8 @@ internal static unsafe partial class CoreWork
                 Changelog = "・修复切换区域后窗口位置错误\n・新增按职业筛选\n・减少战斗中的内存占用", DalamudApiLevel = row.State == "旧" ? 14 : 15,
                 TestingAssemblyVersion = i == 9 ? new(2, 0, 0, 0) : null, TestingDalamudApiLevel = i == 9 ? 15 : null,
             };
-            Set(remote, "SourceRepo", repos[i % 5 == 4 ? 1 : 0]); available.Add(remote); iconMap[remote.InternalName] = new(gameIcon(row.Icon), DateTime.Now);
-            if (i is 1 or 8) imageMap[remote.InternalName] = [gameIcon(row.Icon), gameIcon(row.Icon + 1), null, null, null]; else imageMap[remote.InternalName] = [];
+            Set(remote, "SourceRepo", repos[i % 5 == 4 ? 1 : 0]); available.Add(remote); pictures.Icon(remote.InternalName, gameIcon(row.Icon));
+            pictures.Images(remote.InternalName, i is 1 or 8 ? [gameIcon(row.Icon), gameIcon(row.Icon + 1), null, null, null] : []);
             if (row.State is "" or "旧") { if (i % 2 == 0) config.SeenPluginInternalName.Add(remote.InternalName); continue; }
             var id = Guid.NewGuid();
             var manifest = new LocalPluginManifest
@@ -1190,10 +1184,10 @@ internal static unsafe partial class CoreWork
                 AssemblyVersion = row.State == "更新" ? new(1, 0, 0, 0) : remote.AssemblyVersion, WorkingPluginId = id, InstalledFromUrl = remote.SourceRepo.PluginMasterUrl == MainRepo ? MainSource : remote.SourceRepo.PluginMasterUrl, DalamudApiLevel = 15, CategoryTags = [row.Tag],
             };
             var plugin = new LocalPlugin(new FileInfo(Path.Combine(output, "none", remote.InternalName + ".dll")), manifest);
-            Set(plugin, "State", row.State switch { "停用" => PluginState.Unloaded, "失败" => PluginState.LoadError, _ => PluginState.Loaded });
+            Turn(plugin, row.State switch { "停用" => PluginState.Unloaded, "失败" => PluginState.LoadError, _ => PluginState.Loaded });
             Set(plugin, "dalamudInterface", plugin.IsLoaded ? Interface() : null);
-            installed.Add(plugin); iconMap[id.ToString()] = iconMap[remote.InternalName];
-            profiles.DefaultProfile.modelV1.Plugins.Add(new() { InternalName = remote.InternalName, WorkingPluginId = id, IsEnabled = row.State != "停用" });
+            installed.Add(plugin); pictures.Icon(id.ToString(), gameIcon(row.Icon));
+            Probe.Wanted(profiles).Add(new() { InternalName = remote.InternalName, WorkingPluginId = id, IsEnabled = row.State != "停用" });
             if (row.State == "更新") updates.Add(new(plugin, remote, false));
             if (i is 0 or 1) foreach (var (command, help) in new[] { ("/sample" + i, "打开主窗口"), ("/sample" + i + " config", "打开设置"), ("/wrath" + i, Wrath.Replace("/wrath", "/wrath" + i) + "\n/wrath" + i + " auto target <damage|healer> <mode> <very long placeholder> - Sets the target mode") })
             { var info = new CommandInfo((_, _) => { }) { HelpMessage = help }; map[command] = info; owner[(command, info)] = remote.InternalName; }
@@ -1213,6 +1207,11 @@ internal static unsafe partial class CoreWork
         // 国际服的“关于”和“徽章”两页一创建就要用到这两项；渲染后端永远等不到，字体就不会真的去建
         Set(atlas, "InterfaceManager", fonts); Set(atlas, "BackendTask", new TaskCompletionSource<Dalamud.Interface.ImGuiBackend.IImGuiBackend>().Task);
         Service<Dalamud.Interface.Internal.Badge.BadgeManager>.Provide(new(config));
+#else
+        // 国服设置里的“音频”和“提示框”两页要用；没有声音在放，也没有插件往提示框里加内容
+        var audio = Blank<Dalamud.Audio.Internal.AudioManager>(); Set(audio, "configuration", config); Set(audio, "activePlugins", new ConcurrentDictionary<Guid, byte>());
+        Set(audio, "player", new Dalamud.Audio.Internal.AudioPlayer(_ => 0, _ => { })); Service<Dalamud.Audio.Internal.AudioManager>.Provide(audio);
+        var tooltip = Blank<Dalamud.Game.Tooltip.Tooltip>(); Set(tooltip, "EventListeners", System.Collections.Immutable.ImmutableList<Dalamud.Game.Tooltip.Classes.TooltipEventListener>.Empty); Service<Dalamud.Game.Tooltip.Tooltip>.Provide(tooltip);
 #endif
         var words = new Localization(Path.Combine(assets, "loc", "dalamud"), "dalamud_"); 
 #if GLOBAL
@@ -1226,7 +1225,7 @@ internal static unsafe partial class CoreWork
         Service<Dalamud.Game.Gui.GameGui>.Provide(Blank<Dalamud.Game.Gui.GameGui>());
         Directory.CreateDirectory(Path.Combine(output, "none")); // 开发版插件会监视所在文件夹，文件夹必须存在
         var dev = new LocalDevPlugin(new FileInfo(Path.Combine(output, "none", "DevSample.dll")), new LocalPluginManifest { Name = "开发中的插件", InternalName = "DevSample", Author = "示例作者", Punchline = "从本地文件夹加载", AssemblyVersion = new(0, 1, 0, 0), DalamudApiLevel = 15, WorkingPluginId = Guid.NewGuid() }, new());
-        Set(dev, "State", PluginState.Loaded); Set(dev, "dalamudInterface", Interface()); installed.Add(dev); profiles.DefaultProfile.modelV1.Plugins.Add(new() { InternalName = "DevSample", WorkingPluginId = dev.EffectiveWorkingPluginId, IsEnabled = true });
+        Turn(dev, PluginState.Loaded); Set(dev, "dalamudInterface", Interface()); installed.Add(dev); Probe.Wanted(profiles).Add(new() { InternalName = "DevSample", WorkingPluginId = dev.EffectiveWorkingPluginId, IsEnabled = true });
         var bar = Blank<DtrBar>(); Set(bar, "entriesLock", Activator.CreateInstance(typeof(DtrBar).GetField("entriesLock", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType)); Set(bar, "entries", new List<DtrBarEntry>());
         Service<DtrBar>.Provide(bar);
         var ui = Blank<DalamudInterface>(); system = new("DalamudCore"); Set(ui, "WindowSystem", system);
@@ -1240,7 +1239,7 @@ internal static unsafe partial class CoreWork
         var stat = new PluginStatWindow(); Set(ui, "pluginStatWindow", stat); system.AddWindow(stat);
         var editor = new Dalamud.Interface.Internal.Windows.StyleEditor.StyleEditorWindow { IsOpen = false }; Set(ui, "styleEditorWindow", editor); system.AddWindow(editor);
         var title = TitleMenu(config, gameIcon); Set(ui, "titleScreenMenuWindow", title); system.AddWindow(title);
-        SpinWait.SpinUntil(() => installer.dalamudChangelogManager is not null, 3000);
+        probe = new Probe(installer); SpinWait.SpinUntil(() => probe.Attached, 3000);
     }
 
 #if GLOBAL
@@ -1256,9 +1255,12 @@ internal static unsafe partial class CoreWork
 
     // 两边列表的默认排序不同，点同一个位置选中的不是同一个插件
     private const string FirstPicked = "副本倒计时";
+    // 左侧“全部插件”和最下面那一组的名字，由卫月决定
+    private const string Shelf = "所有插件", LastGroup = "更新日志";
     private const string MainRepo = PluginRepository.MainRepoUrl, MainSource = "OFFICIAL"; // 国际服从官方仓库装的插件不记网址
 #else
     private const string FirstPicked = "队伍招募筛选";
+    private const string Shelf = "插件库", LastGroup = "管理";
     private const string MainRepo = "https://raw.githubusercontent.com/example/PluginDist/main/pluginmaster.json", MainSource = MainRepo;
 #endif
 

@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- 版本号只写在这里，loader 和两份界面共用 -->
-    <Version>0.8.0.1</Version>
+    <Version>0.8.1.0</Version>
     <!-- 安装包里带着调试信息，出错时日志会写出源码路径。换成相对路径，不把本机的文件夹和用户名发出去 -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <EnableSourceLink>false</EnableSourceLink>

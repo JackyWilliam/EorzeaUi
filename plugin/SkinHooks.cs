@@ -210,7 +210,9 @@ internal sealed unsafe class SkinHooks
             if (caption.Length == 0 && render is null) { art.Field(draw, min, max, hovered, held, off); return; }
             Vector4? meaning = Same(fill, Base[(int)ImGuiCol.Button]) ? null : fill;
             var small = width <= 48 * s && height <= 34 * s;
-            if (small && caption.Length <= 1) { SmallButton(draw, caption, min, max, held, hovered, off, meaning, ink); return; }
+            // 字由插件另外画上去的按钮，上一帧已经认出跟在后面的是图标还是字。装得下两个字的画成圆，会把字切掉
+            var worded = caption.Length == 0 && width > height * 1.5f && icons.TryGetValue(Context.LastItemData.ID, out var first) && !Symbol(first);
+            if (small && caption.Length <= 1 && !worded) { SmallButton(draw, caption, min, max, held, hovered, off, meaning, ink); return; }
             art.Button(draw, min, max, held, hovered, off, meaning);
             if (caption.Length == 0) { Later(new(Late.Text, (nint)draw.Handle, 0, 0, draw.VtxBuffer.Size, min, max, ImGui.ColorConvertFloat4ToU32(ink) & 0xFFFFFF, 0, 0, '\0')); return; }
             var text = ImGui.CalcTextSize(caption);
@@ -224,14 +226,15 @@ internal sealed unsafe class SkinHooks
         return pressed;
     }
 
+    // 图标字体里的字都在这一段
+    private static bool Symbol(char c) => c is >= '\ue000' and <= '\uf8ff';
+
     // 小方按钮：游戏里是圆形图标或加减方块，不是压短的胶囊。
     private void SmallButton(ImDrawListPtr draw, string caption, Vector2 min, Vector2 max, bool held, bool hovered, bool off, Vector4? meaning, Vector4 ink)
     {
         var icon = caption.Length == 1 ? caption[0] : '\0'; var id = Context.LastItemData.ID;
         if (meaning is null && icon is '+' or '-') { art.Stepper(draw, icon == '+', min, max, held, hovered, off); return; }
         if (meaning is null) icon = icon switch { 'x' or 'X' or '×' => '\uf00d', '?' => '\uf128', _ => icon };
-        // 按钮上写的是图标字体的字，或者是能换成游戏图标的符号
-        static bool Symbol(char c) => c is >= '\ue000' and <= '\uf8ff';
         var shown = icon == '\0' ? icons.GetValueOrDefault(id) : icon;
         if (Symbol(shown))
         {

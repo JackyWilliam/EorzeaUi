@@ -1,3 +1,4 @@
+using System.Numerics;
 using Dalamud;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Windowing;
@@ -27,7 +28,8 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
     {
         if (Service<DalamudInterface>.GetNullable() is not { } ui) return;
         system = ui.WindowSystem;
-        Swap(ui.pluginWindow, new InstallerView(ui.pluginWindow, art, quick, options, save).Draw);
+        var installer = Compat.Installer(ui.pluginWindow);
+        Swap(ui.pluginWindow, new InstallerView(installer, art, quick, options, save).Draw, least: installer.Least);
         settings = new(ui.settingsWindow, new(art), quick);
         Swap(ui.settingsWindow, settings.Draw, quick.StopRecording, busy: () => quick.KeepOpen);
         Swap(ui.consoleWindow, new ConsoleView(ui.consoleWindow).Draw);
@@ -57,9 +59,9 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
         restore = () => { window.Size = size; window.SizeConstraints = limits; };
     }
 
-    private void Swap(IWindow original, Action draw, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null)
+    private void Swap(IWindow original, Action draw, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null, Vector2? least = null)
     {
-        var relay = new RelayWindow(original, draw, Fail, closing, title, busy);
+        var relay = new RelayWindow(original, draw, Fail, closing, title, busy, least);
         Exchange(original, relay);
         swapped.Add((original, relay));
     }

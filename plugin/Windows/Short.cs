@@ -16,6 +16,9 @@ internal static class Short
         return text[..low].TrimEnd() + "…";
     }
 
+    // 直接画的一行字，right 是能画到的右边界
+    public static void Draw(ImDrawListPtr draw, Vector2 at, float right, string text, uint color) => draw.AddText(at, color, Fit(text, right - at.X));
+
     // 只能占一行的说明。省略了的话，指着能看全文
     public static void Note(string text, Vector4 color, float room)
     {
