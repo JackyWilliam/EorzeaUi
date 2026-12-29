@@ -394,7 +394,9 @@ internal static unsafe partial class CoreWork
     // 更新插件时，旧的那份会先被释放。以前这一瞬间报一次错就整套换回原版，要重启才能恢复
     private static void Updating(PluginInstallerWindow installer, CoreWindows core, GameArt art, QuickSearch quick)
     {
-        bool Ours() => system.Windows.Any(x => x is RelayWindow);
+        // 只看安装器自己；出错的只有它，其余窗口应当一直是新排版
+        bool Ours() => !system.Windows.Contains(installer);
+        int Others() => system.Windows.Count(x => x is RelayWindow) - (Ours() ? 1 : 0);
         var restore = probe.Remember();
         probe.Show(Page.Available); Idle(6); Shot("可更新-分组收起");
         probe.Show(Page.Installed); Idle(6); Shot("可更新-列表");
@@ -406,8 +408,8 @@ internal static unsafe partial class CoreWork
         probe.Break(true); Idle(4); Console.WriteLine($"偶发错误时重试: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}"); probe.Break(false);
         Thread.Sleep(550); Idle(4); mine.Update(true); Console.WriteLine($"重试之后: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}，报告 {told} 次");
         probe.Break(true); for (var i = 0; i < 5; i++) { Idle(2); Thread.Sleep(510); } probe.Break(false);
-        mine.Update(true); Idle(4); Console.WriteLine($"一直失败后换回: 仍是新窗口={Ours()}，报告 {told} 次");
-        mine.Update(false); mine.Update(true); Idle(4); Console.WriteLine($"关掉再打开后换回: 仍是新窗口={Ours()}"); mine.Update(false); core.Update(true);
+        mine.Update(true); Idle(4); Console.WriteLine($"一直失败后换回: 仍是新窗口={Ours()}，报告 {told} 次，其余仍是新排版的窗口 {Others()} 个（应为 6）");
+        mine.Update(false); mine.Update(true); Idle(4); Console.WriteLine($"关掉再打开后换回: 仍是新窗口={Ours()}，其余 {Others()} 个"); mine.Update(false); Console.WriteLine($"关掉后还是新排版的窗口 {system.Windows.Count(x => x is RelayWindow)} 个（应为 0）"); core.Update(true);
         restore(); Idle(6);
     }
 

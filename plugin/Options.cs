@@ -1,4 +1,5 @@
 using Dalamud.Configuration;
+using Newtonsoft.Json;
 
 namespace EorzeaUi;
 
@@ -23,4 +24,8 @@ public sealed class Options : IPluginConfiguration
     public bool Grouped { get; set; }
     // 上次看到的卫月开关。它变了，说明用户刚在卫月设置里选过，这边跟着变；空表示还没看过
     public bool? DalamudGrouped { get; set; }
+
+    // 不用卫月的 GetPluginConfig：它会先把这份程序里的类型全部检查一遍，卫月更新后只要有一个窗口用到的内部类型没了，
+    // 就会在这里报错，整个插件都加载不了。读法和它相同，存仍交给卫月。
+    public static Options Load(FileInfo file) => file.Exists ? JsonConvert.DeserializeObject<Options>(File.ReadAllText(file.FullName)) ?? new() : new();
 }

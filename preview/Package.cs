@@ -39,7 +39,7 @@ internal static class Package
         var chosen = loader.LoadContext.Assemblies.Select(x => x.GetName().Name).Where(x => x is mine or other).ToArray();
         // 这里没有游戏，界面那一份的构造函数会停在取游戏内容的地方；要紧的是它已经被找到并开始运行
         var started = stopped is null || new System.Diagnostics.StackTrace(stopped).GetFrames().Any(x => x.GetMethod()?.DeclaringType?.Assembly.GetName().Name == mine);
-        Console.WriteLine($"自动选了 {string.Join(",", chosen)}（应为 {mine}），开始运行={started}（应为 True），停在 {stopped?.GetType().Name} {stopped?.Message.ReplaceLineEndings(" ")}");
+        Console.WriteLine($"自动选了 {string.Join(",", chosen)}（应为 {mine}），开始运行={started}（应为 True），停在 {stopped?.GetType().Name} {stopped?.StackTrace?.Split('\n')[0].Trim()}");
         var missing = Prepare(loader.LoadContext.LoadFromAssemblyName(new(mine)), out var count); foreach (var line in missing.Take(10)) Console.WriteLine("  缺 " + line);
         Console.WriteLine($"逐个方法对照卫月: {count} 个，对不上 {missing.Count} 个（应为 0）");
         // 反过来拿另一边的试一次，确认这个检查真的查得出问题
@@ -51,10 +51,21 @@ internal static class Package
     // 读设置用的 JSON 库会一直记着读过的类型，所以另外加载一次，不和上面的卸载检查混在一起。
     private static bool Settings(string folder)
     {
-        var options = PluginLoader.CreateFromAssemblyFile(Path.Combine(folder, "EorzeaUi.dll"), LocalPlugin.SetupLoaderConfig).LoadContext.LoadFromAssemblyName(new(mine)).GetType("EorzeaUi.Options", true)!;
-        File.WriteAllText(Path.Combine(folder, "Old.json"), """{"$type":"EorzeaUi.Options, EorzeaUi","Version":1,"Key":74,"GuideSeen":true}""");
-        var read = typeof(Dalamud.Configuration.PluginConfigurations).GetMethod("LoadForType")!.MakeGenericMethod(options).Invoke(new Dalamud.Configuration.PluginConfigurations(folder), ["Old"])!;
-        return Convert.ToInt32(options.GetProperty("Key")!.GetValue(read)) == 74 && (bool)options.GetProperty("GuideSeen")!.GetValue(read)!;
+        var context = PluginLoader.CreateFromAssemblyFile(Path.Combine(folder, "EorzeaUi.dll"), LocalPlugin.SetupLoaderConfig).LoadContext;
+        var file = new FileInfo(Path.Combine(folder, "Old.json")); File.WriteAllText(file.FullName, """{"$type":"EorzeaUi.Options, EorzeaUi","Version":1,"Key":74,"GuideSeen":true,"Recent":["a","b"]}""");
+        var absent = new FileInfo(Path.Combine(folder, "没有这个文件.json"));
+        bool Reads(string name)
+        {
+            var options = context.LoadFromAssemblyName(new(name)).GetType("EorzeaUi.Options", true)!; var load = options.GetMethod("Load")!;
+            string Text(object? value) => Newtonsoft.Json.JsonConvert.SerializeObject(value);
+            // 和卫月自己的读法逐项相同；第一次用、还没有设置文件时得到默认值
+            var read = load.Invoke(null, [file])!; var theirs = typeof(Dalamud.Configuration.PluginConfigurations).GetMethod("LoadForType")!.MakeGenericMethod(options).Invoke(new Dalamud.Configuration.PluginConfigurations(folder), ["Old"]);
+            return Convert.ToInt32(options.GetProperty("Key")!.GetValue(read)) == 74 && Text(read) == Text(theirs) && Text(load.Invoke(null, [absent])) == Text(Activator.CreateInstance(options));
+        }
+        // 2026-12-29 国服卫月更新后，有一个内部类型没了，读设置时连带报错，整个插件都加载不了。另一边那份在这里同样对不上，拿它重现
+        string Listing(string name) { try { context.LoadFromAssemblyName(new(name)).GetTypes(); return "没有报错"; } catch (ReflectionTypeLoadException error) { return error.LoaderExceptions[0]!.Message; } }
+        var usual = Reads(mine); var survives = Reads(other); Console.WriteLine($"对不上的那份列出全部类型会报错: {Listing(other)}；仍读得出设置={survives}（应为 True）");
+        return usual && survives;
     }
 
     private static List<string> Prepare(Assembly assembly, out int count)
@@ -76,6 +87,7 @@ internal static class Package
     public class Fake : DispatchProxy
     {
         public static object Make(Type type) => Create(type, typeof(Fake));
-        protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.ReturnType is { IsValueType: true } value && value != typeof(void) ? Activator.CreateInstance(value) : null;
+        // 设置文件的位置要真给一个，不然入口一开始就停住，后面的都走不到
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.ReturnType == typeof(FileInfo) ? new FileInfo("没有这个文件.json") : method.ReturnType is { IsValueType: true } value && value != typeof(void) ? Activator.CreateInstance(value) : null;
     }
 }

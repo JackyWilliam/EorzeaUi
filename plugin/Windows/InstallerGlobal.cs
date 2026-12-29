@@ -239,6 +239,7 @@ internal sealed class GlobalActions(PluginInstallerWindow window) : IPluginActio
     public void DrawIssues(LocalDevPlugin plugin) => window.DrawDevPluginValidationIssues(plugin);
     public bool CanInstall(RemotePluginManifest manifest) => window.updateStatus != Status.InProgress && window.installStatus != Status.InProgress;
     public void Install(RemotePluginManifest manifest) => window.StartInstall(manifest, Manager.UseTesting(manifest));
+    public bool AcceptsFeedback(RemotePluginManifest manifest) => manifest.AcceptsFeedback;
     public void DrawFeedback(RemotePluginManifest manifest) => window.DrawSendFeedbackButton(manifest, false, true);
 }
 

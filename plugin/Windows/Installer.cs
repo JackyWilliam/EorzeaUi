@@ -99,6 +99,8 @@ internal interface IPluginActions
     void DrawIssues(LocalDevPlugin plugin);
     bool CanInstall(RemotePluginManifest manifest);
     void Install(RemotePluginManifest manifest);
+    // 能不能给作者发反馈
+    bool AcceptsFeedback(RemotePluginManifest manifest);
     void DrawFeedback(RemotePluginManifest manifest);
 }
 

@@ -73,7 +73,7 @@ public sealed class Plugin : IDalamudPlugin
         // 先定好语言，后面建的窗口和命令说明都要用到
         Speak(plugin.UiLanguage); plugin.LanguageChanged += Speak;
         hooker = new(interop);
-        options = plugin.GetPluginConfig() as Options ?? new(); hotkey = new(options);
+        options = Options.Load(plugin.ConfigFile); hotkey = new(options);
         var art = new GameArt(name => textures.TryGetValue(name, out var wrap) ? wrap.Handle : null);
         var quick = new QuickSearch(options, hotkey, art, OpenSearch, () => guide!.IsOpen = true, Save);
         // 改键放在卫月设置里；皮肤关着时设置窗口是原版的，没有那一页，就打开插件自己的小窗口
@@ -86,7 +86,8 @@ public sealed class Plugin : IDalamudPlugin
         windows = new(art, quick, options, Save, exception =>
         {
             log.Error(exception, T("新窗口出错，已换回原版"));
-            chat.PrintError(F($"[FFUI] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）"));
+            chat.PrintError(CoreWindows.Outdated(exception) ? T("[FFUI] 卫月更新后有窗口对不上，先用卫月原版的样子，其余照常。FFUI 更新后会恢复。")
+                : F($"[FFUI] 新窗口出错，已换回卫月原版：{exception.Message}（输入两次 {Command} 可重试）"));
         });
         try
         {

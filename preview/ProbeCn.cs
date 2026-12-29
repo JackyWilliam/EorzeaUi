@@ -6,6 +6,7 @@ using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows;
 using Dalamud.Interface.Internal.Windows.PluginInstaller;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
@@ -48,33 +49,33 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
         var kind = job switch { Job.Disable => PluginOperationKind.Disable, Job.Install => PluginOperationKind.Install, _ => PluginOperationKind.Update };
         // 全部更新时，卫月一开始就把整批都登记好，再一个个做
         Guid? batch = job == Job.UpdateAll ? Guid.NewGuid() : null;
-        foreach (var plugin in Backend.catalog.Installed.Where(x => !x.IsDev).Take(batch is null ? 1 : 3))
-            if (Backend.OperationTracker!.TryBegin(PluginOperationKeys.GetLockKeyForRegular(plugin.InternalName), PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId), plugin.Name, kind, batch, null, out var handle)) running.Add(handle!);
+        foreach (var plugin in Backend.runtime.catalog.Installed.Where(x => !x.IsDev).Take(batch is null ? 1 : 3))
+            if (Backend.runtime.OperationTracker!.TryBegin(PluginOperationKeys.GetLockKeyForRegular(plugin.InternalName), PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId), plugin.Name, kind, batch, null, out var handle)) running.Add(handle!);
         running[0].UpdateStage(job switch { Job.Disable => PluginOperationStage.Unloading, Job.Install => PluginOperationStage.Downloading, _ => PluginOperationStage.Installing });
     }
 
     public void Finish() { foreach (var handle in running) { handle.MarkCompleted(); handle.Dispose(); } running.Clear(); }
-    public void Rest() { Finish(); Backend.OperationTracker!.ClearFinished(); }
+    public void Rest() { Finish(); Backend.runtime.OperationTracker!.ClearFinished(); }
 
     // 走新排版自己的那条路，搜索后的排序和分类高亮才一起更新
     public string Search { get => window.searchText; set => new EorzeaUi.Windows.CnList(window, new(window)).Search = value; }
     public bool Unsupported { get => window.showUnsupportedPlugins; set => window.showUnsupportedPlugins = value; }
     public void SortByState() => window.sortKind = PluginSortKind.EnabledDisabled;
-    public void Resort() => Backend.NotifyUiPreferencesChanged();
-    public void Tell() { Service<ProfileManager>.Get().NotifyProfileDataChanged(); Backend.NotifyUiPreferencesChanged(); }
+    public void Resort() => Backend.Catalog.NotifyUIPreferencesChanged();
+    public void Tell() { Service<ProfileManager>.Get().NotifyProfileDataChanged(); Backend.Catalog.NotifyUIPreferencesChanged(); }
 
     public IReadOnlyList<LocalPlugin> Installed
     {
         get
         {
-            var rows = Backend.QueryPlugins(new PluginListQuery(Group.Installed, Category.All, "", window.sortKind, true, true, false)).Rows;
-            return [.. rows.Select(row => Backend.catalog.InstalledByKey[row.PluginKey])];
+            var rows = Backend.Catalog.QueryPlugins(new PluginListQuery(Group.Installed, Category.All, "", window.sortKind, true, true, false)).Rows;
+            return [.. rows.Select(row => Backend.runtime.catalog.InstalledByKey[row.PluginKey])];
         }
     }
 
-    public LocalPlugin Updatable => Backend.catalog.Updatable[0].InstalledPlugin;
-    public bool Attached => Backend.pluginManager is not null && Backend.profileManager is not null;
-    public bool ChangelogsLoaded => Backend.QueryChangelogs(false, true, "").Count > 0;
+    public LocalPlugin Updatable => Backend.runtime.catalog.Updatable[0].InstalledPlugin;
+    public bool Attached => Backend.runtime.pluginManager is not null && Backend.runtime.profileManager is not null;
+    public bool ChangelogsLoaded => Backend.Changelogs.QueryChangelogs(false, true, "").Count > 0;
 
     // 图标缓存只有画内容时才用到，去掉它不会影响窗口自己的开关和大小
     public void Break(bool broken)
@@ -88,22 +89,21 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
     public void Change(PluginManager manager) { using (manager.GetSyncScope()) Thread.Sleep(2); manager.NotifyInstalledPluginsChanged(); }
 
     // 新的合集页左边选合集、右边直接编辑，没有单独的编辑状态
-    public void Edit(Guid? collection) => window.profileManagerWidget.selectedPresetGuid = collection;
+    public void Edit(Guid? collection) => window.profileManagerWidget.selectedPresetGUID = collection;
 
     public IEnumerable<(string Name, Action Open, string? Leave)> Extra
     {
         get
         {
             void Repositories() => (window.currentGroupKind, window.currentCategoryKind) = (Group.Management, Category.Repositories);
-            var plugin = Backend.catalog.Installed[0]; var key = PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId);
+            var plugin = Backend.runtime.catalog.Installed[0]; var key = PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId);
             yield return ("插件仓库", Repositories, null);
             yield return ("编辑仓库", () =>
             {
-                Repositories(); var view = window.repoManagerView; var repo = Backend.GetRepoManagementOverview().Repos.Last();
-                (view.editingRepo, view.editingName, view.editingUrl, view.pendingModalId) = (repo, repo.CustomName ?? "", repo.Url, "编辑仓库###XlRepoEditModal");
+                Repositories(); var view = window.repoManagerView; var repo = Backend.Repos.GetOverview().Repos.Last();
+                (view.editingRepo, view.editingName, view.editingURL, view.pendingModalID) = (repo, repo.CustomName ?? "", repo.URL, "编辑仓库###XlRepoEditModal");
             }, "取消");
             yield return ("重置数据", () => window.modalsView.ShowResetConfigModal(key, plugin.Name), "取消");
-            yield return ("发送反馈", () => window.modalsView.ShowFeedbackModal(key, plugin.Name, null, false, false), "取消");
         }
     }
 }

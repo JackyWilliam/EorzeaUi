@@ -144,7 +144,7 @@ internal sealed class PluginDetail(IPluginActions actions, PluginImageCache imag
             if (ImGui.Button(caption, new Vector2(Math.Max(160 * ImGuiHelpers.GlobalScale, ImGuiHelpers.GetButtonSize(caption).X), 0))) actions.Install(manifest);
         }
         Homepage(manifest.RepoUrl);
-        if (manifest.AcceptsFeedback && !actions.Unusable(manifest)) { ImGui.SameLine(); actions.DrawFeedback(manifest); }
+        if (actions.AcceptsFeedback(manifest) && !actions.Unusable(manifest)) { ImGui.SameLine(); actions.DrawFeedback(manifest); }
     }
 
     private static void Homepage(string? url)
