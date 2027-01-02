@@ -22,6 +22,9 @@ namespace EorzeaUi.Windows
     // 因为再带一份 Harmony 会多挂一层 JIT 钩子，国服卫月已经为此和加固插件冲突过。
     internal sealed class RelayWindow(IWindow inner, Action draw, Action<Exception> fail, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null) : IWindow
     {
+        // 被顶替的原窗口
+        public IWindow Inner => inner;
+
         private int failures;
         private long pause;
 

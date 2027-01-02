@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Dalamud;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
@@ -17,16 +18,17 @@ using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace EorzeaUi.Windows;
 
-// 国服卫月和国际服卫月内部不一样的地方收在这里；插件安装器差得太多，两边各有一个文件（InstallerCn.cs、InstallerGlobal.cs）。其他文件不分版本。
+// 国服卫月和国际服卫月内部不一样的地方收在这里；插件安装器差得太多，国服托管卫月自己的窗口（Hosted），国际服由我们重排（Windows/Global）。其他文件不分版本。
 // 同一份源码按两边各编译一次（GLOBAL 是国际服），由编译器逐个核对用到的内部成员；运行时由 loader 选对应的那份。
 internal static class Compat
 {
 #if GLOBAL
     // 国际服的安装器还是老排版，由我们重新排
-    public static (Action Draw, Action? Restore) Installer(PluginInstallerWindow window, InstallerKit kit)
-        => (new InstallerView(new GlobalInstaller(window), kit).Draw, null);
-    // 国际服的仓库在设置里管理，下面的 Unlisted 里有
-    public static Action<DalamudInterface>? Repositories => null;
+    public static (IWindow Window, Action Draw, Action? Restore) Installer(DalamudInterface ui, InstallerKit kit)
+        => (ui.pluginWindow, new InstallerView(new GlobalInstaller(ui.pluginWindow), kit).Draw, null);
+
+    // 国际服的仓库和自动更新在设置里管理，下面的 Unlisted 里有
+    public static IEnumerable<(string Title, string Keywords, Action Open)> InstallerPages(DalamudInterface ui) => [];
 
     public static string DefaultRepo => PluginRepository.MainRepoUrl;
 
@@ -67,21 +69,48 @@ internal static class Compat
         ("本地插件", SettingsOpenKind.Experimental, "", "开发版 路径 dev"),
     ];
 #else
-    // 国服的仓库管理搬进了安装器，设置里只剩一个跳转按钮，搜到后直接打开
-    public static Action<DalamudInterface>? Repositories => ui => ui.pluginWindow.OpenToRepositories();
-
-    // 国服的安装器几天就改一次内部结构，所以画面直接用它自己的，只换画法。这里只用到窗口的公开接口，它怎么改都接得上
-    public static (Action Draw, Action? Restore) Installer(IWindow window, InstallerKit kit)
+    // 国服的安装器几天就改一次内部结构，所以画面直接用它自己的，只换画法。
+    // 窗口按标题里的固定代号去找，用的都是公开接口，它的类怎么改名、怎么拆都接得上
+    public static (IWindow Window, Action Draw, Action? Restore) Installer(DalamudInterface ui, InstallerKit kit)
     {
+        var window = ui.WindowSystem.Windows.First(x => x.WindowName.Contains("###XlPluginInstaller"));
         var button = kit.Quick.TitleButton();
         window.TitleBarButtons.Add(button);
-        return (kit.Host.Wrap(window), () => window.TitleBarButtons.Remove(button));
+        return (window, kit.Host.Wrap(window), () => window.TitleBarButtons.Remove(button));
     }
 
-    public static string DefaultRepo => PluginRepository.DEFAULT_SOIL_REPO_URL;
+    // 国服把仓库、方案、自动更新都搬进了安装器，搜到后直接打开那一页。
+    // 这几个方法不是公开接口，按名字去找：他改了名，快捷搜索里少一条，其余照常
+    public static IEnumerable<(string Title, string Keywords, Action Open)> InstallerPages(DalamudInterface ui)
+    {
+        var window = ui.WindowSystem.Windows.Select(Inner).First(x => x.WindowName.Contains("###XlPluginInstaller"));
+        (string Title, string Keywords, string Method, string? Tab)[] pages =
+        [
+            ("插件仓库", "第三方 添加 网址 库 repo", "OpenToRepositories", null),
+            ("插件方案", "合集 切换 角色 profile collection", "OpenToProfiles", null),
+            ("插件自动更新", "测试版 auto update testing", "OpenToSettings", "General"),
+            ("本地插件", "开发版 路径 dev", "OpenToSettings", "LocalPlugins"),
+        ];
+        foreach (var (title, keywords, name, tab) in pages)
+        {
+            if (window.GetType().GetMethod(name) is not { } method) continue;
+            object[] arguments = [];
+            if (tab is not null)
+            {
+                // 子分页也按名字认，没有这一页就不列
+                if (method.GetParameters() is not [{ ParameterType: { IsEnum: true } tabs }] || !Enum.TryParse(tabs, tab, out var page)) continue;
+                arguments = [page];
+            }
+            yield return (title, keywords, () => method.Invoke(window, arguments));
+        }
+    }
 
+    // 换上新画法以后，窗口列表里的是替身
+    private static IWindow Inner(IWindow window) => window is RelayWindow relay ? relay.Inner : window;
+
+    // 取图标的方法也常改。单独编译成一个方法，对不上时只有这里出错，快捷搜索会改用默认图标
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static IDalamudTextureWrap? Icon(PluginImageCache cache, LocalPlugin? plugin, IPluginManifest manifest) => cache.TryGetIcon(plugin, manifest, out var icon, out _) ? icon : null;
-    public static IDalamudTextureWrap?[] Images(PluginImageCache cache, LocalPlugin? plugin, IPluginManifest manifest) => cache.TryGetImages(plugin, manifest, out var images) ? images : [];
 
     public static WindowHost Host(WindowSystem system, IWindow window) => system.GetWindowHost(window)!;
     public static string? Language(Localization own) => own.CurrentLanguageCode;
@@ -112,8 +141,6 @@ internal static class Compat
     public static readonly (string Title, SettingsOpenKind Kind, string Part, string Keywords)[] Unlisted =
     [
         ("字体和界面大小", SettingsOpenKind.LookAndFeel, "", "字号 缩放 放大 缩小 font scale"),
-        ("插件自动更新", SettingsOpenKind.Plugin, "自动更新", "auto update"),
-        ("本地插件", SettingsOpenKind.Plugin, "本地插件", "开发版 路径 dev"),
     ];
 #endif
 }

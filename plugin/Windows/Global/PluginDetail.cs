@@ -20,6 +20,7 @@ namespace EorzeaUi.Windows;
 internal sealed class PluginDetail(IPluginActions actions, PluginImageCache images, Heading heading)
 {
     private int picture;
+    private float feedbackWidth;
 
     // 正在看的插件叫什么。换到别的页面时留着，等待对话框要写。
     public string? Shown { get; private set; }
@@ -143,8 +144,10 @@ internal sealed class PluginDetail(IPluginActions actions, PluginImageCache imag
         Homepage(manifest.RepoUrl);
         if (row.Remote is { } remote && !actions.Unusable(remote))
         {
-            ImGui.SameLine();
+            // 按钮上的字由卫月定，按上一帧的宽度判断这一行放不放得下
+            Short.Flow(feedbackWidth, ImGui.GetStyle().ItemSpacing.X);
             actions.DrawFeedback(remote);
+            feedbackWidth = ImGui.GetItemRectSize().X;
         }
     }
 
@@ -256,14 +259,14 @@ internal sealed class PluginDetail(IPluginActions actions, PluginImageCache imag
 
     private static bool Switch(FontAwesomeIcon icon, string name, bool on, string about)
     {
-        // 皮肤把绿色底的图标按钮画成“已开启”；没开皮肤时它就是普通的绿色按钮。
-        Vector4? color = on ? new(.36f, .72f, .36f, 1) : null;
-        var pressed = ImGuiComponents.IconButton("dev" + name, icon, color, color, color);
-        var hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
-        ImGui.SameLine(0, 2 * ImGuiHelpers.GlobalScale); ImGui.AlignTextToFramePadding(); ImGui.Text(name);
+        about += on ? T("（已开启）") : T("（已关闭）");
+        var pressed = Buttons.Round("dev" + name, icon, on, about);
+        ImGui.SameLine(0, 2 * ImGuiHelpers.GlobalScale);
+        ImGui.AlignTextToFramePadding();
+        ImGui.Text(name);
         // 点名字也算，和复选框一样。
-        pressed |= ImGui.IsItemClicked(); hovered |= ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
-        if (hovered) ImGui.SetTooltip(about + (on ? T("（已开启）") : T("（已关闭）")));
+        pressed |= ImGui.IsItemClicked();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(about);
         return pressed;
     }
 

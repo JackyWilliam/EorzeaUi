@@ -46,8 +46,8 @@ internal sealed class CoreWindows(InstallerKit kit, Action<Exception> report)
 
     private void ReplaceInstaller(DalamudInterface ui)
     {
-        var (draw, restore) = Compat.Installer(ui.pluginWindow, kit);
-        Swap(ui.pluginWindow, draw, restore: restore);
+        var (window, draw, restore) = Compat.Installer(ui, kit);
+        Swap(window, draw, restore: restore);
     }
 
     private void ReplaceSettings(DalamudInterface ui)

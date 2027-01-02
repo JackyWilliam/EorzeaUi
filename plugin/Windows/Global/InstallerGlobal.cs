@@ -328,7 +328,8 @@ internal sealed class GlobalTools(PluginInstallerWindow window) : IInstallerTool
 {
     private static PluginManager Manager => Service<PluginManager>.Get();
 
-    public bool OffersUpdateAll => window.pluginListUpdatable.Count > 0 || window.updateStatus != Status.Idle;
+    // 安全模式下不能更新，列表上方已经写明，不用再摆一个点不动的按钮
+    public bool OffersUpdateAll => !Manager.SafeMode && (window.pluginListUpdatable.Count > 0 || window.updateStatus != Status.Idle);
     public void DrawUpdateAll() => window.DrawUpdatePluginsButton();
     public bool Refreshing => !Manager.ReposReady;
     public void Refresh() => Manager.ReloadAllReposAsync();

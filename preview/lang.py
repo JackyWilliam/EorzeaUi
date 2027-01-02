@@ -8,7 +8,7 @@ CODES = ['en', 'ja', 'ko', 'tw', 'de', 'fr', 'es', 'it', 'no', 'ru']
 # 这些中文不用翻译：皮肤和窗口的内部名称、只拿来匹配的关键词、只在中文界面里用的设置页短名
 # 这几个文件里有固定的名称表，画出来时才翻译；别处的中文都必须直接写在 T(…) 或 F(…) 里
 TABLES = {'Compat.cs', 'DataView.cs', 'StyleEditorView.cs', 'SearchBox.cs'}
-QUIET = {'艾欧泽亚 Eorzea', '艾欧泽亚', '键位', '按键', 'Dalamud 样式编辑器', '快捷搜索###EorzeaUiSearch', '常规', '外观', '更新', '信息栏', '徽章', '实验', '关于'}
+QUIET = {'艾欧泽亚 Eorzea', '艾欧泽亚', '键位', '按键', 'Dalamud 样式编辑器', '快捷搜索###EorzeaUiSearch', '常规', '外观', '信息栏', '徽章', '实验', '关于'}
 
 
 def literals(line):
@@ -63,7 +63,7 @@ def silent(text):
 
 def wanted():
     keys = {}
-    for path in sorted(glob.glob('*.cs') + glob.glob('Windows/*.cs')):
+    for path in sorted(glob.glob('*.cs') + glob.glob('Windows/**/*.cs', recursive=True) + glob.glob('Hosted/*.cs')):
         if path == 'Lang.cs': continue
         for number, line in enumerate(open(path, encoding='utf-8'), 1):
             if line.lstrip().startswith('//') or not HAN.search(line): continue

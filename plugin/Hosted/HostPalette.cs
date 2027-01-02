@@ -11,6 +11,9 @@ internal sealed class HostPalette
 {
     private const string Theme = "Dalamud.Interface.Internal.Windows.PluginInstaller.Design.InstallerTheme";
 
+    // 安装器的强调色都从这个蓝色推出来。外面的插件不能改它，所以也按名字去找，找不到就保持蓝色
+    private static readonly PropertyInfo? Blue = typeof(ImGuiColors).GetProperty("TankBlue") is { } blue && blue.GetSetMethod(true) is not null ? blue : null;
+
     private readonly Dictionary<string, PropertyInfo> named = [];
     private Dictionary<string, Vector4> colors = [];
 
@@ -22,6 +25,15 @@ internal sealed class HostPalette
         {
             if (property.PropertyType == typeof(Vector4) && property.CanRead) named[property.Name] = property;
         }
+    }
+
+    // 换掉强调色，返回原来的，画完要还回去
+    public static Vector4 Swap(Vector4 accent)
+    {
+        if (Blue is null) return accent;
+        var before = (Vector4)Blue.GetValue(null)!;
+        Blue.SetValue(null, accent);
+        return before;
     }
 
     // 安装器每帧开头会重新算一遍颜色，所以要在它算完以后、动笔之前来读

@@ -4,7 +4,7 @@
 
 卫月（Dalamud）插件：把卫月和其他插件的窗口换成 FF14 原版界面的样子，并重新排版卫月自带的窗口，另带一个快捷搜索。
 
-国服和国际服的卫月（Dalamud API 15）都支持。安装包里有两份界面，启动时看清是哪一边的卫月，自动用对应的那份，不用选。国服要卫月 26-12-29-02 或更新的版本。卫月改了内部结构、某个窗口对不上时，只有那个窗口会用回卫月原来的样子，其余照常。
+国服和国际服的卫月（Dalamud API 15）都支持。安装包里有两份界面，启动时看清是哪一边的卫月，自动用对应的那份，不用选。国服的插件安装器直接用卫月自己的窗口，FFUI 只换画法，所以卫月加了新页面、改了排版也能跟着变。其他重排的窗口在卫月改了内部结构、对不上时，只有那一个会用回卫月原来的样子，其余照常。
 
 ImGui 不是 1.88 时插件会拒绝启用，免得拦错函数让游戏崩溃。
 
@@ -34,9 +34,11 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 | 目录 | 内容 |
 | --- | --- |
 | `loader/` | 卫月直接加载的入口，只负责认出是国服还是国际服，再加载对应的那份界面 |
-| `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方只放在 `Windows/Compat.cs` 和 `Windows/InstallerCn.cs`、`Windows/InstallerGlobal.cs`：后两个各自对接一边的插件安装器，都实现 `Windows/Installer.cs` 里的接口，画面只认接口 |
+| `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方只放在 `Windows/Compat.cs` |
+| `plugin/Hosted/` | 托管卫月自己的窗口，国服的插件安装器走这里。`DrawTap.cs` 只在画这个窗口时接管 ImGui 绑定库的几个绘制函数，`HostPalette.cs` 按名字读出它用的颜色，`HostPainter.cs` 看颜色和形状认出是哪种控件，换成游戏的样子；认不出来的照原样画 |
+| `plugin/Windows/Global/` | 国际服的插件安装器，按国服新版的排法重新排版。画面只认 `Installer.cs` 里的接口，由 `InstallerGlobal.cs` 对接卫月 |
 | `plugin/lang/` | 各语言的译文。源码里直接写中文，这里按中文原文对照；改了中文，每个文件里对应的那一条也要改 |
-| `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片。两边安装器内部结构不同，造测试数据的部分分在 `ProbeCn.cs` 和 `ProbeGlobal.cs` |
+| `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片。两边的安装器不同，造测试数据的部分分在 `ProbeCn.cs` 和 `ProbeGlobal.cs`，检查内容分在 `InstallerCnWork.cs` 和 `InstallerGlobalWork.cs` |
 | `publicize/` | 生成只供编译使用的 Dalamud 引用，让编译器能检查对内部成员的调用 |
 | `uldprobe/` | 从游戏布局文件里读标准控件的尺寸和切片 |
 
@@ -46,6 +48,7 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 
 ```powershell
 # 第一次编译前，以及每次卫月更新后，先生成编译用的引用
+# 国服启动器更新到一半时 dev 里可能没有 Dalamud.dll，那时换成带版本号的文件夹，比如 27-01-01-01
 dotnet run --project publicize -- "$env:APPDATA\XIVLauncherCN\addon\Hooks\dev\Dalamud.dll" publicize\ref\CN\Dalamud.dll
 dotnet run --project publicize -- "$env:APPDATA\XIVLauncher\addon\Hooks\dev\Dalamud.dll" publicize\ref\Global\Dalamud.dll
 dotnet build loader\EorzeaUi.csproj -c Release
@@ -59,7 +62,7 @@ dotnet build loader\EorzeaUi.csproj -c Release
 bash check.sh
 ```
 
-国服、国际服各跑四组检查，再用两边卫月自己的加载器各加载一次安装包，最后换各种语言把每个窗口走一遍，看有没有缺字、切断和相叠，一共一分多钟。`preview/lang.py` 单独核对译文有没有漏。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
+国服、国际服各跑五组检查，再用两边卫月自己的加载器各加载一次安装包，最后换各种语言把每个窗口走一遍，看有没有缺字、切断和相叠，一共一分多钟。`preview/lang.py` 单独核对译文有没有漏。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
 
 - `check.sh`、`run-windows.ps1`：.NET SDK 和游戏 `sqpack` 的位置。
 - `preview/Preview.csproj`：DACT 源码的位置，要用到它测试里的两个渲染文件。

@@ -48,11 +48,12 @@ internal static unsafe partial class CoreWork
     private static bool noting;
 
     // room 是控件留给文字的范围，写不下时 ImGui 会切掉；没有就只看窗口的可见范围
-    private static void Record(string text, Vector2 at, Vector2? room = null)
+    // grow 是画的字号和当前字号的比例：标题用大字体缩小着写，按当前字号量会偏宽
+    private static void Record(string text, Vector2 at, Vector2? room = null, float grow = 1)
     {
         if (!noting || text.Length == 0) return;
         var window = ImGuiP.GetCurrentWindow(); var list = window.DrawList; Vector4 clip = list.ClipRectStack.Size > 0 ? list.ClipRectStack[list.ClipRectStack.Size - 1] : new(0, 0, io.DisplaySize.X, io.DisplaySize.Y);
-        var size = ImGui.CalcTextSize(text);
+        var size = ImGui.CalcTextSize(text) * grow;
         drawn.Add(new(text, at, at + size, clip, window.RootWindow.ID, room is { } most && size.X > most.X - at.X + 1));
     }
 

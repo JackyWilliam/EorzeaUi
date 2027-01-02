@@ -1,5 +1,4 @@
 using System.Numerics;
-using Dalamud.Interface.Colors;
 using Dalamud.Interface.Windowing;
 
 namespace EorzeaUi.Hosted;
@@ -8,7 +7,7 @@ namespace EorzeaUi.Hosted;
 // 国服的安装器几天就重写一次内部结构，照着它的类另画一份，每次更新都会整页失效；这样做它怎么改都能用。
 internal sealed class HostSkin(Func<nint> cimgui, GameArt art, Func<IDisposable> large, Action<Exception> report)
 {
-    // 安装器的强调色都从这个蓝色推出来：文字用它掺三成半正文色，按钮用它压暗三成。换成它以后得到的是游戏里的橙褐色
+    // 安装器的文字用强调色掺三成半正文色，按钮用它压暗三成。给它这个颜色，得到的就是游戏里的橙褐色
     private static readonly Vector4 Accent = new(.80f, .33f, 0, 1);
 
     private readonly HostPainter painter = new(art, new(), new(large));
@@ -29,8 +28,7 @@ internal sealed class HostSkin(Func<nint> cimgui, GameArt art, Func<IDisposable>
         }
 
         tap ??= new(cimgui(), Fail);
-        var blue = ImGuiColors.TankBlue;
-        ImGuiColors.TankBlue = Accent;
+        var blue = HostPalette.Swap(Accent);
         painter.Begin();
         try
         {
@@ -39,7 +37,7 @@ internal sealed class HostSkin(Func<nint> cimgui, GameArt art, Func<IDisposable>
         finally
         {
             painter.End();
-            ImGuiColors.TankBlue = blue;
+            HostPalette.Swap(blue);
         }
     }
 

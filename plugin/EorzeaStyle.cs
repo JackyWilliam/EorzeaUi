@@ -13,9 +13,12 @@ internal static class EorzeaStyle
     // DACT 的选中态靠游戏贴图发金光；Dalamud 样式不能带贴图，用这个金色代替。
     private static readonly Vector4 Glow = Rgb(0xF2BE5C);
 
+    // 两边卫月给这个属性标的类型不同，国服也改过；直接写会绑死在编译时的那一种上，对不上就整个插件都加载不了，所以按名字取
+    private static StyleModelV1 Standard => (StyleModelV1)typeof(StyleModelV1).GetProperty(nameof(StyleModelV1.DalamudStandard))!.GetValue(null)!;
+
     public static StyleModelV1 Build(bool wide = false)
     {
-        var s = (StyleModelV1)StyleModel.Deserialize(StyleModelV1.DalamudStandard.Serialize())!;
+        var s = (StyleModelV1)StyleModel.Deserialize(Standard.Serialize())!;
         s.Name = "艾欧泽亚 Eorzea";
 
         // 全局样式作用于所有插件，改尺寸会挤坏写死布局的窗口，所以沿用原版 Dalamud Standard 的数值。
@@ -47,7 +50,7 @@ internal static class EorzeaStyle
     // 用户自己样式的颜色。浅色文字的菜单里用它，和没装皮肤时一样看得清；用户的样式本身就是深色字时，换成卫月自带的。
     public static Vector4[] Plain(StyleModelV1? user)
     {
-        var spare = ((StyleModelV1)StyleModelV1.DalamudStandard).Colors;
+        var spare = Standard.Colors;
         var from = user is not null && user.Colors.TryGetValue("Text", out var ink) && ink.X + ink.Y + ink.Z > 1.8f ? user.Colors : spare;
         return [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => ((ImGuiCol)i).ToString()).Select(name => from.TryGetValue(name, out var color) || spare.TryGetValue(name, out color) ? color : Vector4.One)];
     }

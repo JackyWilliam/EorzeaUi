@@ -131,9 +131,9 @@ internal static unsafe partial class CoreWork
             var length = 0; while (end != null ? begin + length < end : begin[length] != 0) length++;
             return System.Text.Encoding.UTF8.GetString(begin, length).Split("##")[0];
         }
-        void Note(string text, Vector2 at, float wrap = 0) { if (text.Length == 0) return; if (wrap <= 0) Record(text, at); /* 会换行的不算放不下 */ at += ImGui.CalcTextSize(text) / 2; texts.Add((text, at)); places.Add((text, at)); }
+        void Note(string text, Vector2 at, float wrap = 0, float grow = 1) { if (text.Length == 0) return; if (wrap <= 0) Record(text, at, grow: grow); /* 会换行的不算放不下 */ at += ImGui.CalcTextSize(text) * grow / 2; texts.Add((text, at)); places.Add((text, at)); }
         var hooks = new Work.Direct(); AddFn? add = null; ShortFn? brief = null; TextFn? plain = null; WrapFn? wrapped = null; ClipFn? clipped = null;
-        add = hooks.Hook<AddFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_FontPtr"), (list, font, size, at, color, begin, end, wrap, clip) => { Note(Read(begin, end), at, wrap); add!(list, font, size, at, color, begin, end, wrap, clip); });
+        add = hooks.Hook<AddFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_FontPtr"), (list, font, size, at, color, begin, end, wrap, clip) => { Note(Read(begin, end), at, wrap, size / ImGui.GetFontSize()); add!(list, font, size, at, color, begin, end, wrap, clip); });
         brief = hooks.Hook<ShortFn>(System.Runtime.InteropServices.NativeLibrary.GetExport(cimgui, "ImDrawList_AddText_Vec2"), (list, at, color, begin, end) => { Note(Read(begin, end), at); brief!(list, at, color, begin, end); });
         plain = hooks.Hook<TextFn>(CimguiTargets.Resolve(cimgui, "igRenderText"), (at, begin, end, hide) => { Note(Read(begin, end), at); plain!(at, begin, end, hide); });
         wrapped = hooks.Hook<WrapFn>(CimguiTargets.Resolve(cimgui, "igRenderTextWrapped"), (at, begin, end, wrap) => { Note(Read(begin, end), at, wrap); wrapped!(at, begin, end, wrap); });
@@ -497,7 +497,7 @@ internal static unsafe partial class CoreWork
         installer.IsOpen = false; var other = new WrathLike { IsOpen = true, Position = new(40, 40), Size = new(700, 420), SizeCondition = ImGuiCond.Always }; system.AddWindow(other); Idle(8); Shot("Wrath-平时");
         foreach (var name in new[] { "自动循环", "关于" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("Wrath-" + name); }
         for (var i = 0; i < 12; i++) Frame(other.Fold); Shot("Wrath-收起");
-        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); Shot("底部-平时"); foreach (var (text, name) in new[] { (Shelf, "所有插件"), (LastGroup, "更新日志") }) { var at = TextAt(text); for (var i = 0; i < 12; i++) Frame(at); Shot("侧栏-" + name); } foreach (var name in new[] { "更新插件", "刷新列表" }) { var at = TextAt(name); for (var i = 0; i < 12; i++) Frame(at); Shot("底部-" + name); }
+        system.RemoveWindow(other); installer.IsOpen = true; Idle(8); foreach (var (text, name) in new[] { (Shelf, "所有插件"), (LastGroup, "更新日志") }) { var at = TextAt(text); for (var i = 0; i < 12; i++) Frame(at); Shot("侧栏-" + name); }
     }
 
     // 右下角的通知用卫月自己的代码画，文字颜色在它里面写死了，只有真的跑一遍才看得出清不清楚
@@ -711,8 +711,8 @@ internal static unsafe partial class CoreWork
     private static void Entrances(DalamudInterface ui, SearchBox box, Options options, SearchHotkey hotkey)
     {
         var settings = ui.settingsWindow; var installer = ui.pluginWindow;
-        var entry = TextAt("快捷搜索"); for (var i = 0; i < 12; i++) Frame(entry); Shot("入口-安装器悬停");
-        Tap("快捷搜索"); Idle(12); Shot("入口-安装器打开"); Console.WriteLine("点安装器入口后搜索框打开=" + box.IsOpen); Press(ImGuiKey.Escape); Idle(12); Console.WriteLine($"Esc 后搜索框打开={box.IsOpen}，安装器还开着={installer.IsOpen}");
+        var entry = SearchEntry(installer); for (var i = 0; i < 12; i++) Frame(entry); Shot("入口-安装器悬停");
+        Click(entry.X, entry.Y); Idle(12); Shot("入口-安装器打开"); Console.WriteLine($"点安装器入口后搜索框打开={box.IsOpen}（应为 True）"); Press(ImGuiKey.Escape); Idle(12); Console.WriteLine($"Esc 后搜索框打开={box.IsOpen}，安装器还开着={installer.IsOpen}");
         installer.IsOpen = false; settings.IsOpen = true; settings.Position = new(20, 20); settings.Size = new(940, 680); Idle(6); Shot("入口-设置");
         Tap("快捷搜索"); Idle(12); Console.WriteLine("点设置入口后搜索框打开=" + box.IsOpen); foreach (var letter in "快捷键") io.AddInputCharacter(letter); Idle(8); Shot("入口-搜快捷键"); Press(ImGuiKey.Enter); Idle(12); Shot("入口-改键页"); Console.WriteLine($"搜快捷键回车后: 搜索框打开={box.IsOpen}，看到改键页={Has("用快捷键打开快捷搜索")}，有链接={Has("作者的 GitHub") && Has("DACT 仓库")}");
         Tap("Ctrl+Shift+T", -1); Shot("入口-录制"); Console.WriteLine("正在录制=" + hotkey.Recording); keys.Add(0x1B); hotkey.Poll(() => true); Console.WriteLine($"按 Esc: 录制={hotkey.Recording}，这一下 Esc 不关窗口={hotkey.Busy}"); keys.Clear(); hotkey.Poll(() => true); Console.Write($"刚松开还算在录制={hotkey.Busy}，"); Thread.Sleep(260); Console.WriteLine("之后恢复正常=" + !hotkey.Busy); Idle(2);
@@ -930,6 +930,9 @@ internal static unsafe partial class CoreWork
         Service<ServiceContainer>.Provide(new ServiceContainer());
         var config = new DalamudConfiguration { DoPluginTest = true }; config.SetDefaults(); config.DtrOrder = []; config.DtrIgnore = [];
         config.EnablePluginUISoundEffects = false; config.IsFocusManagementEnabled = false; config.ReduceMotions = true; config.EnablePluginUiAdditionalOptions = false;
+#if !GLOBAL
+        config.PluginInstallerSidebarExpanded = true; // 检查按文字找侧栏里的页，收起来就只剩图标了
+#endif
         Service<DalamudConfiguration>.Provide(config);
 
         var substance = (IFontHandleSubstance)null!;
@@ -1088,7 +1091,7 @@ internal static unsafe partial class CoreWork
     private const string MainRepo = PluginRepository.MainRepoUrl, MainSource = "OFFICIAL"; // 国际服从官方仓库装的插件不记网址
 #else
     private const string FirstPicked = "队伍招募筛选";
-    private const string Shelf = "插件库", LastGroup = "管理";
+    private const string Shelf = "全部插件", LastGroup = "插件设置";
     private const string MainRepo = "https://raw.githubusercontent.com/example/PluginDist/main/pluginmaster.json", MainSource = MainRepo;
 #endif
 
