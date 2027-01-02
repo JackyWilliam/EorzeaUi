@@ -10,6 +10,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using EorzeaUi.Hosted;
 using EorzeaUi.Windows;
 
 namespace EorzeaUi;
@@ -83,7 +84,8 @@ public sealed class Plugin : IDalamudPlugin
         search = new(options, new(plugin), art, OpenPanel, ChangeKey, large.Push, Save); panel = new(options, quick, Save);
         guide = new(options, art, OpenSearch, ChangeKey, Save);
         own.AddWindow(search); own.AddWindow(panel); own.AddWindow(guide);
-        windows = new(art, quick, options, Save, exception =>
+        var host = new HostSkin(FindCimgui, art, large.Push, exception => log.Warning(exception, T("插件安装器换画法出错，先用卫月原来的样子")));
+        windows = new(art, quick, options, host, Save, exception =>
         {
             log.Error(exception, T("新窗口出错，已换回原版"));
             chat.PrintError(CoreWindows.Outdated(exception) ? T("[FFUI] 卫月更新后有窗口对不上，先用卫月原版的样子，其余照常。FFUI 更新后会恢复。")
@@ -96,6 +98,7 @@ public sealed class Plugin : IDalamudPlugin
             hooks = new(FindCimgui(), hooker, art, OnFail)
             {
                 Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
+                Host = host.Painter,
             };
             hooks.Warn = exception => log.Warning(exception, T("文字按底色换深浅出错，已停用这一项"));
             if (hooks.Missing.Count > 0) log.Warning(T("这些控件没有找到入口，保持原样：{Missing}"), string.Join(", ", hooks.Missing));

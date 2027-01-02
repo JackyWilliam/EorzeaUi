@@ -5,33 +5,34 @@
     <!-- 与插件相同：Edition=CN 对着国服卫月检查，Edition=Global 对着国际服卫月检查 -->
     <Edition Condition="'$(Edition)' == ''">CN</Edition>
     <DefineConstants Condition="'$(Edition)' == 'Global'">$(DefineConstants);GLOBAL</DefineConstants>
-    <Launcher>XIVLauncherCN</Launcher><Launcher Condition="'$(Edition)' == 'Global'">XIVLauncher</Launcher>
-    <Hooks>$(AppData)\$(Launcher)\addon\Hooks\dev</Hooks>
+    <Hooks>$(ChineseDalamud)</Hooks>
+    <Hooks Condition="'$(Edition)' == 'Global'">$(GlobalDalamud)</Hooks>
     <OutputPath>bin\$(Configuration)\$(Edition)\</OutputPath>
     <IntermediateOutputPath>obj\$(Configuration)\$(Edition)\</IntermediateOutputPath>
     <DactTests>E:\DACT\simulant\tests\DalamudActCompat.PackageSmokeTests</DactTests>
   </PropertyGroup>
   <ItemGroup>
     <!-- 编译时就放好。几组检查同时启动时再各自复制，会抢同一个文件 -->
-    <None Include="$(Hooks)\cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <Reference Include="Dalamud"><HintPath>$(Hooks)\Dalamud.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Dalamud.Common"><HintPath>$(Hooks)\Dalamud.Common.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Dalamud.Bindings.ImGui"><HintPath>$(Hooks)\Dalamud.Bindings.ImGui.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Newtonsoft.Json"><HintPath>$(Hooks)\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Lumina"><HintPath>$(Hooks)\Lumina.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Lumina.Excel"><HintPath>$(Hooks)\Lumina.Excel.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="goatcorp.Reloaded.Hooks"><HintPath>$(Hooks)\goatcorp.Reloaded.Hooks.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Reloaded.Hooks.Definitions"><HintPath>$(Hooks)\Reloaded.Hooks.Definitions.dll</HintPath><Private>false</Private></Reference>
-    <Compile Include="..\plugin\CimguiTargets.cs;..\plugin\GameArt.cs;..\plugin\SkinHooks.cs;..\plugin\Readable.cs;..\plugin\EorzeaStyle.cs;..\plugin\Options.cs;..\plugin\SearchHotkey.cs;..\plugin\DactSearch.cs;..\plugin\Matcher.cs;..\plugin\Lang.cs;..\plugin\Windows\*.cs" />
+    <None Include="$(Hooks)cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <Reference Include="Dalamud"><HintPath>$(Hooks)Dalamud.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Dalamud.Common"><HintPath>$(Hooks)Dalamud.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Dalamud.Bindings.ImGui"><HintPath>$(Hooks)Dalamud.Bindings.ImGui.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>$(Hooks)Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Lumina"><HintPath>$(Hooks)Lumina.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Lumina.Excel"><HintPath>$(Hooks)Lumina.Excel.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="goatcorp.Reloaded.Hooks"><HintPath>$(Hooks)goatcorp.Reloaded.Hooks.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Reloaded.Hooks.Definitions"><HintPath>$(Hooks)Reloaded.Hooks.Definitions.dll</HintPath><Private>false</Private></Reference>
+    <Compile Include="..\plugin\CimguiTargets.cs;..\plugin\GameArt.cs;..\plugin\SkinHooks.cs;..\plugin\Readable.cs;..\plugin\EorzeaStyle.cs;..\plugin\Options.cs;..\plugin\SearchHotkey.cs;..\plugin\DactSearch.cs;..\plugin\Matcher.cs;..\plugin\Lang.cs;..\plugin\Windows\*.cs;..\plugin\Hosted\*.cs" />
+    <Compile Include="..\plugin\Windows\Global\*.cs" Condition="'$(Edition)' == 'Global'" />
     <EmbeddedResource Include="..\plugin\pinyin.txt" LogicalName="pinyin.txt" />
     <EmbeddedResource Include="..\plugin\lang\*.json" LogicalName="lang.%(Filename).json" />
     <Using Include="EorzeaUi.Lang" Static="true" />
     <Compile Include="$(DactTests)\NativeUiRasterizer.cs;$(DactTests)\NativeUiVectorExporter.cs" />
-    <Reference Include="Dalamud.Bindings.ImPlot"><HintPath>$(Hooks)\Dalamud.Bindings.ImPlot.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="FFXIVClientStructs"><HintPath>$(Hooks)\FFXIVClientStructs.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="InteropGenerator.Runtime"><HintPath>$(Hooks)\InteropGenerator.Runtime.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Serilog"><HintPath>$(Hooks)\Serilog.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="CheapLoc"><HintPath>$(Hooks)\CheapLoc.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Dalamud.Bindings.ImPlot"><HintPath>$(Hooks)Dalamud.Bindings.ImPlot.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="FFXIVClientStructs"><HintPath>$(Hooks)FFXIVClientStructs.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="InteropGenerator.Runtime"><HintPath>$(Hooks)InteropGenerator.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Serilog"><HintPath>$(Hooks)Serilog.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="CheapLoc"><HintPath>$(Hooks)CheapLoc.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
   <!-- 与插件相同：编译时用内部成员可见的 Dalamud 引用，运行时加载卫月自己的程序集。 -->
   <Target Name="UseInternalReference" AfterTargets="ResolveAssemblyReferences">

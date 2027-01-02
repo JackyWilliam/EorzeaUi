@@ -7,9 +7,8 @@
     <RootNamespace>EorzeaUi</RootNamespace>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants Condition="'$(Edition)' == 'Global'">$(DefineConstants);GLOBAL</DefineConstants>
-    <!-- 两个启动器的目录名不同 -->
-    <Launcher>XIVLauncherCN</Launcher><Launcher Condition="'$(Edition)' == 'Global'">XIVLauncher</Launcher>
-    <DalamudLibPath>$(AppData)\$(Launcher)\addon\Hooks\dev\</DalamudLibPath>
+    <DalamudLibPath>$(ChineseDalamud)</DalamudLibPath>
+    <DalamudLibPath Condition="'$(Edition)' == 'Global'">$(GlobalDalamud)</DalamudLibPath>
     <!-- 清单和安装包由 loader 生成 -->
     <Use_DalamudPackager>false</Use_DalamudPackager>
     <OutputPath>bin\$(Configuration)\$(Edition)\</OutputPath>
@@ -21,6 +20,8 @@
     <!-- 各语言的界面文字 -->
     <EmbeddedResource Include="lang\*.json" LogicalName="lang.%(Filename).json" />
     <Using Include="EorzeaUi.Lang" Static="true" />
+    <!-- 国际服的插件安装器由我们重新排版；国服的直接用卫月自己的窗口，只换画法 -->
+    <Compile Remove="Windows\Global\**" Condition="'$(Edition)' != 'Global'" />
   </ItemGroup>
   <!-- 编译时换成内部成员可见的 Dalamud 引用（由 publicize 生成，不进安装包）；运行时仍是 Dalamud 自己的程序集。 -->
   <Target Name="UseInternalReference" AfterTargets="ResolveAssemblyReferences">

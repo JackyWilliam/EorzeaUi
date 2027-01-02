@@ -2,11 +2,12 @@ using System.Numerics;
 using Dalamud;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Windowing;
+using EorzeaUi.Hosted;
 
 namespace EorzeaUi.Windows;
 
 // 把卫月自带的窗口换成新排版，随时可以换回。
-internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options options, Action save, Action<Exception> report)
+internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options options, HostSkin host, Action save, Action<Exception> report)
 {
     private WindowSystem? system;
     private SettingsView? settings;
@@ -46,8 +47,8 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
 
     private void ReplaceInstaller(DalamudInterface ui)
     {
-        var installer = Compat.Installer(ui.pluginWindow);
-        Swap(ui.pluginWindow, new InstallerView(installer, art, quick, options, save).Draw, least: installer.Least);
+        var (draw, least, restore) = Compat.Installer(ui.pluginWindow, art, quick, options, host, save);
+        Swap(ui.pluginWindow, draw, least: least, restore: restore);
     }
 
     private void ReplaceSettings(DalamudInterface ui)

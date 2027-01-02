@@ -6,7 +6,7 @@
     <RootNamespace>EorzeaUi</RootNamespace>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
     <!-- 只用两边都有的公开接口。要对着版本号较低的国服卫月编译：引用的版本比正在运行的高时，.NET 会拒绝加载。 -->
-    <DalamudLibPath>$(AppData)\XIVLauncherCN\addon\Hooks\dev\</DalamudLibPath>
+    <DalamudLibPath>$(ChineseDalamud)</DalamudLibPath>
     <!-- 只改显示的名字。内部名 EorzeaUi 不能变：卫月靠它找插件的设置，DACT 也靠它认这个插件 -->
     <Name>FFUI</Name>
     <Author>肥肥皇帝</Author>

@@ -10,12 +10,21 @@ internal static class Program
     private const string Launcher = "XIVLauncherCN";
 #endif
     internal static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Launcher);
+    internal static readonly string Hooks = FindHooks();
+
+    // 和 Directory.Build.props 找的是同一份：启动器更新到一半时 dev 里会缺文件，那时用带版本号的文件夹
+    private static string FindHooks()
+    {
+        var root = Path.Combine(Home, "addon", "Hooks");
+        var dev = Path.Combine(root, "dev");
+        return File.Exists(Path.Combine(dev, "Dalamud.dll")) ? dev : Directory.GetDirectories(root).Where(x => x != dev).Order().Last();
+    }
 
     // 用法：Preview <sqpack> <输出目录> [windows]，带 windows 时检查重排后的安装器和设置窗口
     private static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
-        var hooks = Path.Combine(Home, "addon", "Hooks", "dev");
+        var hooks = Hooks;
         AssemblyLoadContext.Default.Resolving += (context, name) =>
         {
             var path = Path.Combine(hooks, name.Name + ".dll");

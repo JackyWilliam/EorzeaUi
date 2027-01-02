@@ -20,9 +20,12 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
     private readonly List<PluginOperationTracker.OperationHandle> running = [];
     private object? kept;
     private PluginInstallerBackend Backend => window.backend;
+    private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
 
-    // 新的国服卫月把每个插件要不要启用单独存着，不再放在默认合集里
-    public static List<ProfileModelV1.ProfileModelV1Plugin> Wanted(ProfileManager profiles) => profiles.pluginStatesStore.Plugins;
+    // 每个插件要不要启用记在当前方案里
+    public static void Want(ProfileManager profiles, string name, Guid id, bool on) => profiles.ActiveProfile.Model.Plugins.Add(new() { InternalName = name, WorkingPluginID = id, IsEnabled = on });
+    // 国服去掉了“新”标记
+    public static void See(DalamudConfiguration config, string name) { }
 
     public void Show(Page page)
     {
@@ -30,8 +33,8 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
         Service<DalamudConfiguration>.Get().DevMode = page == Page.Dev;
         (window.currentGroupKind, window.currentCategoryKind) = page switch
         {
-            Page.Updatable => (Group.Installed, Category.UpdateablePlugins), Page.Favorites => (Group.Installed, Category.FavoritePlugins), Page.Collections => (Group.Management, Category.PluginProfiles),
-            Page.Available => (Group.Available, Category.All), Page.Dev => (Group.DevTools, Category.DevInstalled), Page.News or Page.Changelog => (Group.Management, Category.PluginChangelogs), _ => (Group.Installed, Category.All),
+            Page.Updatable => (Group.Installed, Category.UpdateablePlugins), Page.Favorites => (Group.Installed, Category.DisabledPlugins), Page.Collections => (Group.Management, Category.Profiles),
+            Page.Available => (Group.Available, Category.All), Page.Dev => (Group.Installed, Category.DevInstalled), Page.News or Page.Changelog => (Group.Management, Category.PluginChangelogs), _ => (Group.Installed, Category.All),
         };
     }
 
@@ -39,8 +42,8 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
 
     public Action Remember()
     {
-        var (group, category, sort, dev) = (window.currentGroupKind, window.currentCategoryKind, window.sortKind, Service<DalamudConfiguration>.Get().DevMode);
-        return () => { (window.currentGroupKind, window.currentCategoryKind, window.sortKind) = (group, category, sort); Service<DalamudConfiguration>.Get().DevMode = dev; };
+        var (group, category, sort, dev) = (window.currentGroupKind, window.currentCategoryKind, Config.PluginListSortKind, Config.DevMode);
+        return () => { (window.currentGroupKind, window.currentCategoryKind) = (group, category); (Config.PluginListSortKind, Config.DevMode) = (sort, dev); };
     }
 
     public void Start(Job job)
@@ -58,17 +61,17 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
     public void Rest() { Finish(); Backend.runtime.OperationTracker!.ClearFinished(); }
 
     // 走新排版自己的那条路，搜索后的排序和分类高亮才一起更新
-    public string Search { get => window.searchText; set => new EorzeaUi.Windows.CnList(window, new(window)).Search = value; }
+    public string Search { get => window.searchText; set { window.searchText = value; window.listView.ResetScroll(); } }
     public bool Unsupported { get => window.showUnsupportedPlugins; set => window.showUnsupportedPlugins = value; }
-    public void SortByState() => window.sortKind = PluginSortKind.EnabledDisabled;
+    public void SortByState() => Config.PluginListSortKind = PluginSortKind.EnabledDisabled;
     public void Resort() => Backend.Catalog.NotifyUIPreferencesChanged();
-    public void Tell() { Service<ProfileManager>.Get().NotifyProfileDataChanged(); Backend.Catalog.NotifyUIPreferencesChanged(); }
+    public void Tell() { Service<ProfileManager>.Get().NotifyDataChanged(); Backend.Catalog.NotifyUIPreferencesChanged(); }
 
     public IReadOnlyList<LocalPlugin> Installed
     {
         get
         {
-            var rows = Backend.Catalog.QueryPlugins(new PluginListQuery(Group.Installed, Category.All, "", window.sortKind, true, true, false)).Rows;
+            var rows = Backend.Catalog.QueryPlugins(new PluginListQuery(Group.Installed, Category.All, "", Config.PluginListSortKind, true, true, true, PluginGroupMode.None)).Rows;
             return [.. rows.Select(row => Backend.runtime.catalog.InstalledByKey[row.PluginKey])];
         }
     }
@@ -89,7 +92,7 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
     public void Change(PluginManager manager) { using (manager.GetSyncScope()) Thread.Sleep(2); manager.NotifyInstalledPluginsChanged(); }
 
     // 新的合集页左边选合集、右边直接编辑，没有单独的编辑状态
-    public void Edit(Guid? collection) => window.profileManagerWidget.selectedPresetGUID = collection;
+    public void Edit(Guid? collection) => _ = collection;
 
     public IEnumerable<(string Name, Action Open, string? Leave)> Extra
     {
@@ -103,6 +106,10 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
                 Repositories(); var view = window.repoManagerView; var repo = Backend.Repos.GetOverview().Repos.Last();
                 (view.editingRepo, view.editingName, view.editingURL, view.pendingModalID) = (repo, repo.CustomName ?? "", repo.URL, "编辑仓库###XlRepoEditModal");
             }, "取消");
+            foreach (var tab in Enum.GetValues<Dalamud.Interface.Internal.Windows.PluginInstaller.Views.PluginSettingsView.SettingsTab>()) yield return ("插件设置" + (int)tab, () => window.OpenToSettings(tab), null);
+            yield return ("新建方案", window.OpenToCreateProfile, null);
+            yield return ("分享码", window.profileModals.ShowImportShareCode, "取消");
+            yield return ("新建文件夹", () => window.profileModals.ShowTextPrompt("新建文件夹", "", "创建", _ => { }), "取消");
             yield return ("重置数据", () => window.modalsView.ShowResetConfigModal(key, plugin.Name), "取消");
         }
     }

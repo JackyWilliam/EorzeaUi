@@ -20,6 +20,9 @@ internal sealed class Probe(PluginInstallerWindow window) : IProbe
 
     public static List<ProfileModelV1.ProfileModelV1Plugin> Wanted(ProfileManager profiles) => profiles.DefaultProfile.modelV1.Plugins;
 
+    public static void Want(ProfileManager profiles, string name, Guid id, bool on) => Wanted(profiles).Add(new() { InternalName = name, WorkingPluginId = id, IsEnabled = on });
+    public static void See(Dalamud.Configuration.Internal.DalamudConfiguration config, string name) => config.SeenPluginInternalName.Add(name);
+
     public void Show(Page page)
     {
         var (group, category) = page switch

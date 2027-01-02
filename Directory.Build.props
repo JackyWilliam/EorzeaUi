@@ -6,4 +6,15 @@
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
+  <!-- 本机卫月的位置。启动器更新时先清空 dev 再复制，中途被占用就只剩几个文件；那时改用带版本号的文件夹里最新的一份。 -->
+  <PropertyGroup>
+    <ChineseHooks>$(AppData)\XIVLauncherCN\addon\Hooks\</ChineseHooks>
+    <GlobalHooks>$(AppData)\XIVLauncher\addon\Hooks\</GlobalHooks>
+    <ChineseVersions Condition="Exists('$(ChineseHooks)')">$([System.IO.Directory]::GetDirectories('$(ChineseHooks)', '*-*-*-*'))</ChineseVersions>
+    <GlobalVersions Condition="Exists('$(GlobalHooks)')">$([System.IO.Directory]::GetDirectories('$(GlobalHooks)', '*.*.*.*'))</GlobalVersions>
+    <ChineseDalamud>$(ChineseHooks)dev\</ChineseDalamud>
+    <GlobalDalamud>$(GlobalHooks)dev\</GlobalDalamud>
+    <ChineseDalamud Condition="!Exists('$(ChineseDalamud)Dalamud.dll') And '$(ChineseVersions)' != ''">$(ChineseVersions.Substring($([MSBuild]::Add($(ChineseVersions.LastIndexOf(';')), 1))))\</ChineseDalamud>
+    <GlobalDalamud Condition="!Exists('$(GlobalDalamud)Dalamud.dll') And '$(GlobalVersions)' != ''">$(GlobalVersions.Substring($([MSBuild]::Add($(GlobalVersions.LastIndexOf(';')), 1))))\</GlobalDalamud>
+  </PropertyGroup>
 </Project>

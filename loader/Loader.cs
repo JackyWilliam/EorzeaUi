@@ -22,9 +22,17 @@ public sealed class Loader : IDalamudPlugin
         edition = (IDalamudPlugin)Activator.CreateInstance(type, BindingFlags.DoNotWrapExceptions, null, [plugin, interop, provider, data, commands, log, chat, client, condition], null)!;
     }
 
-    // 看卫月自己的结构，不看语言、启动器目录或版本号：国际服也能设成中文，版本号两边各走各的。
-    // “使用库分类”是国服卫月独有的设置，国际服没有。
-    internal static bool IsChinese(Assembly dalamud) => dalamud.GetType("Dalamud.Configuration.Internal.DalamudConfiguration")?.GetProperty("UseSoilPluginManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is not null;
+    // 看卫月自己带的东西，不看界面语言、启动器目录或版本号：国际服也能设成中文，版本号两边各走各的。
+    // 原来靠国服独有的一项设置来认，2027-01-01 它被删掉，国服就被当成国际服、整个插件都加载不了。
+    // 所以改看两处轻易不会动的：官方仓库的地址只有国际服有；“简体中文客户端”是公开给所有插件用的，删了国服插件会大片失效。
+    internal static bool IsChinese(Assembly dalamud)
+    {
+        const BindingFlags any = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var official = dalamud.GetType("Dalamud.Plugin.Internal.Types.PluginRepository")?.GetField("MainRepoUrl", any) is not null;
+        if (official) return false;
+        var client = dalamud.GetType("Dalamud.Game.ClientLanguage");
+        return client is not null && Enum.GetNames(client).Contains("ChineseSimplified");
+    }
 
     public void Dispose() => edition.Dispose();
 }

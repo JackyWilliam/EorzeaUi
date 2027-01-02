@@ -4,6 +4,7 @@ using System.Text;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
+using EorzeaUi.Hosted;
 
 namespace EorzeaUi;
 
@@ -70,6 +71,11 @@ internal sealed unsafe class SkinHooks
     private bool inTitle, inHeader, inSlider, inNumber; private float valueRoom;
 
     public bool Enabled { get => art.Skinned; set => art.Skinned = value; }
+
+    // 正在画托管的窗口时，按钮的底色另有意思，要先问它
+    public IHostSkin? Host { get; set; }
+
+    private IHostSkin? Hosting => Host is { Drawing: true } host ? host : null;
     public List<string> Missing { get; } = [];
 
     // 本皮肤样式的颜色快照。某个颜色与快照不同，说明插件自己指定了它：窗口底色不同就整窗不碰（比如 DACT 自带主题），
@@ -195,6 +201,7 @@ internal sealed unsafe class SkinHooks
     {
         if (InNotice && Color(ImGuiCol.Button).W == 0 && Caption(label) is { Length: 1 } sign) return NoticeButton(label, size, flags, sign[0]);
         // 完全透明的按钮是插件当文字或热区用的，保持原样。
+        if (Active && Hosting?.Row(Color(ImGuiCol.Button), Color(ImGuiCol.ButtonHovered)) is { } chosen) return RowButton(label, size, flags, chosen);
         if (!Active || Color(ImGuiCol.Button).W == 0) return button!(label, size, flags);
         var fill = Color(ImGuiCol.Button); var ink = Color(ImGuiCol.Text);
         byte pressed;
@@ -208,8 +215,9 @@ internal sealed unsafe class SkinHooks
             var s = GameArt.Scale; float width = max.X - min.X, height = max.Y - min.Y;
             // 找不到渲染入口就没法把后写的深色字改白，只能给浅色凹槽，保证看得清。
             if (caption.Length == 0 && render is null) { art.Field(draw, min, max, hovered, held, off); return; }
-            Vector4? meaning = Same(fill, Base[(int)ImGuiCol.Button]) ? null : fill;
+            Vector4? meaning = Same(fill, Base[(int)ImGuiCol.Button]) ? null : Hosting is { } host ? host.Meaning(fill) : fill;
             var small = width <= 48 * s && height <= 34 * s;
+            Hosting?.Dark(min, max, width < height * 1.3f, meaning is { } tone && tone.Y > tone.X * 1.15f);
             // 字由插件另外画上去的按钮，上一帧已经认出跟在后面的是图标还是字。装得下两个字的画成圆，会把字切掉
             var worded = caption.Length == 0 && width > height * 1.5f && icons.TryGetValue(Context.LastItemData.ID, out var first) && !Symbol(first);
             if (small && caption.Length <= 1 && !worded) { SmallButton(draw, caption, min, max, held, hovered, off, meaning, ink); return; }
@@ -222,6 +230,24 @@ internal sealed unsafe class SkinHooks
             draw.PushClipRect(min, max, true);
             WhiteText(draw, at, OnDark(ink), caption);
             draw.PopClipRect();
+        });
+        return pressed;
+    }
+
+    // 托管窗口的侧栏，每一行是一个铺满的按钮，字由它自己接着写。底用边栏那套金色，不画成深色按钮。
+    private byte RowButton(byte* label, Vector2* size, int flags, bool chosen)
+    {
+        byte pressed;
+        using (new Hidden([ImGuiCol.Button, ImGuiCol.ButtonHovered, ImGuiCol.ButtonActive, ImGuiCol.Border]))
+        {
+            pressed = button!(label, size, flags);
+        }
+        if (!ImGui.IsItemVisible()) return pressed;
+        Safe(() =>
+        {
+            var hovered = ImGui.IsItemHovered();
+            var amount = Lit(Context.LastItemData.ID, hovered);
+            art.NavRow(ImGui.GetWindowDrawList(), ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), chosen, hovered && ImGui.IsItemActive() ? 1.25f : amount);
         });
         return pressed;
     }
@@ -552,6 +578,12 @@ internal sealed unsafe class SkinHooks
         bool Is(ImGuiCol slot) => color == ImGui.GetColorU32(slot);
         // 滑条整体由 OnSliderBehavior 画，那时才知道旋钮在哪。
         if (inSlider) return;
+        if (Hosting?.Input(color) == true)
+        {
+            var typing = Context.ActiveId != 0 && Context.ActiveId == Context.LastItemData.ID;
+            Safe(() => art.Field(ImGui.GetWindowDrawList(), min, max, false, typing, Off));
+            return;
+        }
         // 插件指定了自己的底色，按它的来。
         if (!Untouched(ImGuiCol.FrameBg) && !Untouched(ImGuiCol.Button)) { frame!(min, max, color, border, rounding); return; }
         var focused = Context.ActiveId != 0 && Context.ActiveId == Context.LastItemData.ID;
@@ -661,6 +693,13 @@ internal sealed unsafe class SkinHooks
 
     private void OnPushColor(int slot, Vector4* color)
     {
+        // 安装器把弹窗底色调得更不透明一点再用，意思没变，仍按没指定过来画，弹窗才会换上纸面
+        if (slot == (int)ImGuiCol.PopupBg && Enabled && Hosting is not null && color->W > .9f && Same(*color with { W = 1 }, Base[slot] with { W = 1 }))
+        {
+            var usual = Base[slot];
+            pushColor!(slot, &usual);
+            return;
+        }
         if (slot != (int)ImGuiCol.Text || !Enabled || !InNotice) { pushColor!(slot, color); return; }
         var ink = *color;
         // 只换白和浅灰，插件自己加进通知里的彩色字不动。标题和正文是 0.9 以上，时间和来源是 0.8，换完仍分深浅。
@@ -724,6 +763,14 @@ internal sealed unsafe class SkinHooks
         draw.PopClipRect();
     }
 
+    // 对话框原来弹在整个屏幕的正中，离安装器可能很远。这是 ImGui 替没指定位置的对话框填的，改成放到安装器中间。
+    private static void Middle(Vector2 center)
+    {
+        ref var next = ref Context.NextWindowData;
+        var chosen = (next.Flags & ImGuiNextWindowDataFlags.HasPos) != 0 && Vector2.DistanceSquared(next.PosVal, ImGui.GetMainViewport().GetCenter()) > 1;
+        if (!chosen) ImGui.SetNextWindowPos(center, ImGuiCond.Appearing, new(.5f, .5f));
+    }
+
     private void Dawn() { var colors = ImGui.GetStyle().Colors; foreach (var (slot, color) in night.Pop().Saved) colors[slot] = color; }
 
     private byte OnBegin(byte* name, byte* open, int flags)
@@ -733,6 +780,7 @@ internal sealed unsafe class SkinHooks
         var kind = (ImGuiWindowFlags)flags;
         // 弹出层、提示和模态窗口都用 PopupBg；嵌套菜单同时带有子窗口标记，要先按弹出层算。
         var popup = (kind & (ImGuiWindowFlags.Popup | ImGuiWindowFlags.Tooltip)) != 0;
+        if (Hosting is { } host && (kind & ImGuiWindowFlags.Modal) != 0) Middle(host.Center);
         if (!popup && (kind & ImGuiWindowFlags.ChildWindow) != 0) return OnChild(name, open, flags);
         if (Unreadable(popup ? ImGuiCol.PopupBg : ImGuiCol.WindowBg)) return OnNight(name, open, flags, popup);
         // 卫月的通知把窗口底色乘了一层透明度，按颜色认不出来，所以看名字。

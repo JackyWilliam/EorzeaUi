@@ -5,6 +5,7 @@ using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
 
 namespace EorzeaUi.Windows;
 
@@ -31,6 +32,15 @@ internal sealed class QuickSearch(Options options, SearchHotkey hotkey, GameArt 
         var ink = art.Skinned ? GameArt.Cream with { W = .8f } : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
         ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), size, new(MathF.Round(max.X - text.X - 11 * s), MathF.Round((min.Y + max.Y - text.Y) * .5f)), ImGui.GetColorU32(ink), keys);
     }
+
+    // 标题栏右上角的放大镜。窗口里的内容不归我们排的时候，入口放在这里
+    public TitleBarButton TitleButton() => new()
+    {
+        Icon = FontAwesomeIcon.Search,
+        IconOffset = new(2, 1),
+        Click = _ => open(),
+        ShowTooltip = () => ImGui.SetTooltip(T("快捷搜索") + (options.Search ? "  " + SearchHotkey.Name(options.Key, options.Modifiers) : "")),
+    };
 
     // 卫月设置里的“快捷搜索”页
     public void Page()

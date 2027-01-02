@@ -95,14 +95,7 @@ internal static unsafe partial class CoreWork
         names = [.. plugins.AvailablePlugins.Concat<Dalamud.Plugin.Internal.Types.Manifest.IPluginManifest>(plugins.InstalledPlugins.Select(x => x.Manifest)).SelectMany(x => new[] { x.Name, x.Punchline, x.Description }).Where(x => x is { Length: > 0 }).Select(x => x!.ReplaceLineEndings(" "))];
         box.ToggleSearch(); box.ToggleSearch(); Idle(12);
 
-        installer.Size = new(1140, 760); Idle(6); Look("安装器"); Seek("示例战斗统计", 420, 400); Look("安装器-详情"); Tap(T("筛选")); Look("安装器-筛选"); Click(900, 700);
-        Seek("背包搜索", 420, 400); Look("安装器-可更新"); probe.Show(Page.Available); Idle(6); Look("安装器-所有插件");
-        Seek("队伍招募筛选", 420, 400); Look("安装器-有测试版"); probe.Show(Page.Dev); Idle(6); Look("安装器-开发版");
-        probe.Show(Page.News); Idle(6); Look("安装器-更新日志"); probe.Show(Page.Installed); Idle(6);
-        installer.Size = new(830, 570); Idle(6); Look("安装器-最小"); installer.Size = new(1140, 760);
-        Set(Service<Dalamud.Plugin.Internal.PluginManager>.Get(), "SafeMode", true); probe.Tell(); Idle(6); Look("安装器-安全模式"); Set(Service<Dalamud.Plugin.Internal.PluginManager>.Get(), "SafeMode", false); probe.Tell();
-        probe.Start(Job.UpdateAll); Idle(60); Look("等待");
-        probe.Rest(); Idle(60); installer.IsOpen = false;
+        InstallerWords(installer);
 
         settings.Position = new(20, 20); settings.Size = new(940, 680); settings.IsOpen = true; Idle(6);
         foreach (var tab in settings.tabs.Where(x => x.Kind.ToString() != "About")) { settings.setActiveTab = tab; Idle(6); Look("设置-" + tab.Kind); Wide(tab.Kind.ToString()); } // “关于”要读游戏状态，离线打不开

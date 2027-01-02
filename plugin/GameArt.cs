@@ -235,6 +235,22 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         else if (hovered && !disabled) draw.AddRectFilled(min + new Vector2(4 * s), max - new Vector2(4 * s), Glow, 3 * s);
     }
 
+    // 正在输入的金边，叠在已经画好的输入框上
+    public void Focus(ImDrawListPtr draw, Vector2 min, Vector2 max)
+    {
+        var s = Scale;
+        Nine(draw, "TextInputA", default, new(24), min - new Vector2(3 * s, 0), max + new Vector2(3 * s, 0), new(10), s, White);
+    }
+
+    // 竖着的分隔：一道暗线贴一道亮线，和游戏横向分隔线的刻痕是同一种感觉。游戏没有现成的竖线贴图
+    public void Groove(ImDrawListPtr draw, float x, float top, float bottom)
+    {
+        var s = MathF.Max(1, MathF.Round(Scale));
+        x = MathF.Round(x);
+        draw.AddRectFilled(new(x - s, top), new(x, bottom), U32(new(.46f, .33f, .2f, .38f)));
+        draw.AddRectFilled(new(x, top), new(x + s, bottom), U32(new(1, .96f, .88f, .55f)));
+    }
+
     // 下拉框：游戏里是深色胶囊，箭头在左边，收起时朝右、展开时朝下。
     public void DropDown(ImDrawListPtr draw, Vector2 min, Vector2 max, bool arrow, bool open, bool hovered, bool disabled)
     {
