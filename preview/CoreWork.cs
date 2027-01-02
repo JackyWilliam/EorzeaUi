@@ -255,7 +255,7 @@ internal static unsafe partial class CoreWork
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is null or "freeze") Racing(installer); // 单独一组：真卡死时只结束这一个进程
         if (only is "frame") Framed(installer); // 只看铜框
-        if (only is "theme") { ThemeWork.Loading(); Changing(installer, theme, Wear); } // 换界面主题
+        if (only is "theme") { ThemeWork.Loading(); Changing(installer, art, theme, Wear); Searching(installer, box, theme, Wear); } // 换界面主题
         if (only is "installer") InstallerScenario(installer, core, options); // 只看安装器，改画法时反复跑
         if (only is "words") { system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide); Words(ui, hooks, box, panel, guide, core, game, style); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个；界面断言 {asserts} 次"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
@@ -364,7 +364,7 @@ internal static unsafe partial class CoreWork
     }
 
     // 开着窗口换主题：八套轮一圈，每套都画得出来；换回原来那套，画面必须和换之前一模一样，没有残留
-    private static void Changing(PluginInstallerWindow installer, GameTheme first, Action<GameTheme> wear)
+    private static void Changing(PluginInstallerWindow installer, GameArt art, GameTheme first, Action<GameTheme> wear)
     {
         probe.Show(Page.Installed);
         installer.IsOpen = true;
@@ -380,7 +380,7 @@ internal static unsafe partial class CoreWork
             wear(theme);
             Idle(4);
             Shot($"主题-{theme.Name}");
-            Console.WriteLine($"{theme.Name}: 文字一样多={usual == string.Join("|", texts.Select(x => x.Text))}（应为 True），样式跟着换了={Dressed(theme)}（应为 True）");
+            Console.WriteLine($"{theme.Name}: 文字一样多={usual == string.Join("|", texts.Select(x => x.Text))}（应为 True），样式跟着换了={Dressed(theme)}（应为 True），窗口底的渐变={Layered()}（应为 {theme.Veiled}）");
         }
 
         wear(first);
@@ -389,7 +389,62 @@ internal static unsafe partial class CoreWork
         var same = File.ReadAllBytes(Path.Combine(output, "主题-换之前.png")).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(output, "主题-换回来.png")));
         Console.WriteLine($"轮一圈换回来，画面和原来一样={same}（应为 True）");
 
+        // 透明系列的窗口底上还有一层渐变，漏了会整个偏暗，和里面的面板成两种颜色
+        bool Layered()
+        {
+            var names = art.Textures();
+            var list = new ImDrawListPtr(ImGuiP.FindWindowByName(installer.WindowName).DrawList);
+            for (var i = 0; i < list.CmdBuffer.Size; i++)
+            {
+                if (list.CmdBuffer[i].ElemCount > 0 && names.GetValueOrDefault(list.CmdBuffer[i].TextureId.Handle) == "WindowA_Gradation") return true;
+            }
+
+            return false;
+        }
+
         static bool Dressed(GameTheme theme) => ImGui.GetStyle().Colors[(int)ImGuiCol.Text] == theme.Palette.Text;
+    }
+
+    // 快捷搜索开着时换主题：底色、选中行和文字都要在换的那一刻变成新的，不能等关掉重开
+    private static void Searching(PluginInstallerWindow installer, SearchBox box, GameTheme first, Action<GameTheme> wear)
+    {
+        system.AddWindow(box);
+        installer.IsOpen = false;
+        box.ToggleSearch();
+        Idle(8);
+        foreach (var c in "更新") io.AddInputCharacter(c);
+        Idle(40);
+        foreach (var theme in GameThemes.All)
+        {
+            wear(theme);
+            Idle(4);
+            Shot($"主题-搜索-{theme.Name}");
+            Console.WriteLine($"{theme.Name}: 搜索框底色={Drawn(theme.Ink.Slab)}（应为 True），选中行={Drawn(theme.Ink.Pick)}（应为 True），文字={Drawn(theme.Palette.Text)}（应为 True）");
+        }
+
+        wear(first);
+        box.ToggleSearch();
+        Idle(20);
+        system.RemoveWindow(box);
+
+        // 搜索框和它里面的列表，有没有画过这种颜色
+        static bool Drawn(Vector4 color)
+        {
+            var wanted = ImGui.ColorConvertFloat4ToU32(color);
+            var root = ImGuiP.FindWindowByName("###EorzeaUiSearch");
+            ref var windows = ref ImGui.GetCurrentContext().Windows;
+            for (var i = 0; i < windows.Size; i++)
+            {
+                var window = windows[i];
+                if (!window.Active || new ImGuiWindowPtr(window.RootWindow).ID != root.ID) continue;
+                foreach (ref var vertex in new Span<ImDrawVert>(new ImDrawListPtr(window.DrawList).VtxBuffer.Data, new ImDrawListPtr(window.DrawList).VtxBuffer.Size))
+                {
+                    if (vertex.Col == wanted) return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     // 正在操作的窗口有铜框。点里面的列表、打开菜单时焦点都不在窗口本身，框不能因此消失；点到别的窗口才收走。

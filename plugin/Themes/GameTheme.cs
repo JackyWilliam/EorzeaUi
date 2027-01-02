@@ -37,6 +37,9 @@ internal sealed record Tones
     // 正在操作的窗口。透明系列里它只是叠在普通底上的一层淡光
     public required Vector4 Focused { get; init; }
 
+    // 窗口底上面那层上下亮、中间暗的渐变。只有透明系列有
+    public Vector4? Gradation { get; init; }
+
     public required Vector4 Menu { get; init; }
     public required Vector4 Panel { get; init; }
     public required Vector4 Button { get; init; }
@@ -128,4 +131,7 @@ internal sealed class GameTheme
 
     // 正在操作的窗口那张贴图几乎全透明，只有发光的边，要先铺普通底
     public bool Veiled => Tones.Focused.W < .5f;
+
+    // 窗口底上还要再盖一层渐变
+    public bool Graded => Tones.Gradation is not null;
 }

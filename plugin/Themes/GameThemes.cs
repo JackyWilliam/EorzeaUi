@@ -99,13 +99,13 @@ internal static class GameThemes
         Name = "Clear Blue", Folder = "img03/", Bright = false, Round = 0,
         Palette = new()
         {
-            Surface = Hex(0x181C31), Raised = Hex(0x1B2A4C), Hover = Hex(0x2A3D6B), FrameHover = Hex(0x3A5190),
+            Surface = Hex(0x1F3464), Raised = Hex(0x1B2A4C), Hover = Hex(0x2A3D6B), FrameHover = Hex(0x3A5190),
             Text = Hex(0xFFFFFF), Muted = Hex(0xB6BDCE), Word = Hex(0xFFFFFF),
             Rim = Hex(0x5C78B4), Bronze = Hex(0x7FA8F0), Accent = Hex(0xA6C4FF), Glow = Hex(0x86623C), Bar = Hex(0xA8741C), Alert = Hex(0xF08E37),
         },
         Tones = new()
         {
-            Window = Rgb(24, 28, 49, .88f), Focused = Rgb(41, 117, 222, .11f), Menu = Rgb(16, 32, 66, .95f), Panel = Rgb(42, 58, 93, .94f),
+            Window = Rgb(24, 28, 49, .88f), Focused = Rgb(41, 117, 222, .11f), Gradation = Rgb(44, 100, 208, .32f), Menu = Rgb(16, 32, 66, .95f), Panel = new(0, 0, 0, .2f),
             Button = Rgb(39, 73, 145), Plate = Rgb(61, 77, 115), DropDown = Rgb(56, 82, 138), Tab = Rgb(52, 75, 128), TabOn = Rgb(16, 42, 102),
             Field = Rgb(51, 68, 102, .93f), FieldOn = Amber, RowOn = Rgb(239, 158, 74, .34f), RowHover = Rgb(115, 150, 214, .34f), Header = Rgb(41, 62, 124), List = Rgb(41, 61, 107, .98f),
         },
@@ -115,7 +115,7 @@ internal static class GameThemes
             Icon = Hex(0xCED7EF), IconShade = Soot, Note = Hex(0xCED7EF), Disc = Rgb(66, 81, 115), RowEdge = new(.5f, .66f, .95f, .4f), GrooveDark = Shade, GrooveLight = Sheen,
             SwitchOn = new(.17f, .46f, .94f, 1), SwitchOnShine = new(.38f, .63f, 1, 1), Main = new(.16f, .50f, 1, .95f), Badge = new(.16f, .42f, .88f, 1), BadgeEdge = new(0, 0, 0, .4f),
             SwitchOff = new(.25f, .32f, .47f, 1), SwitchShine = new(.32f, .40f, .57f, 1), SwitchEdge = new(0, 0, 0, .5f),
-            Slab = Hex(0x1C2340), Pick = new(.43f, .30f, .17f, .95f), Deep = Hex(0x1A2138), Accent = new(.36f, .66f, 1, 1),
+            Slab = Hex(0x1F3464), Pick = new(.43f, .30f, .17f, .95f), Deep = Hex(0x1A2138), Accent = new(.36f, .66f, 1, 1),
         },
     };
 
@@ -125,13 +125,13 @@ internal static class GameThemes
         Name = "Clear White", Folder = "img04/", Bright = true, Round = 0,
         Palette = new()
         {
-            Surface = Hex(0xB5B6BD), Raised = Hex(0xCECECE), Hover = Hex(0xA6A7AC), FrameHover = Hex(0xDCDCDC),
+            Surface = Hex(0xC7C7CD), Raised = Hex(0xCECECE), Hover = Hex(0xA6A7AC), FrameHover = Hex(0xDCDCDC),
             Text = Hex(0x000000), Muted = Hex(0x474747), Word = Hex(0x1A1A1A),
             Rim = Hex(0x7C7C80), Bronze = Hex(0x5A5A5A), Accent = Hex(0x7A3E00), Glow = Hex(0xE0A050), Bar = Hex(0xDDA645), Alert = Hex(0x9A3A00),
         },
         Tones = new()
         {
-            Window = Rgb(181, 182, 189, .88f), Focused = Rgb(198, 195, 198, .11f), Menu = Rgb(173, 174, 181, .95f), Panel = Rgb(180, 180, 180, .94f),
+            Window = Rgb(181, 182, 189, .88f), Focused = Rgb(198, 195, 198, .11f), Gradation = Rgb(237, 235, 238, .32f), Menu = Rgb(173, 174, 181, .95f), Panel = Rgb(120, 120, 120, .2f),
             Button = Rgb(147, 147, 147), Plate = Rgb(166, 166, 166), DropDown = Rgb(139, 139, 139), Tab = Rgb(133, 133, 133), TabOn = Rgb(87, 87, 87),
             Field = Rgb(187, 187, 187, .93f), FieldOn = Amber, RowOn = Rgb(255, 125, 0, .34f), RowHover = Rgb(140, 142, 140, .34f), Header = Rgb(140, 140, 140), List = Rgb(156, 158, 156, .98f),
         },
@@ -142,7 +142,7 @@ internal static class GameThemes
             GrooveDark = new(.25f, .25f, .27f, .38f), GrooveLight = new(1, 1, 1, .45f),
             SwitchOn = new(.27f, .29f, .33f, 1), SwitchOnShine = new(.40f, .42f, .47f, 1), Main = new(.20f, .21f, .25f, .95f), Badge = new(.25f, .27f, .31f, 1), BadgeEdge = new(0, 0, 0, .4f),
             SwitchOff = new(.72f, .72f, .74f, 1), SwitchShine = new(.80f, .80f, .82f, 1), SwitchEdge = new(.2f, .2f, .2f, .5f),
-            Slab = Hex(0xC4C5CA), Pick = new(.92f, .66f, .36f, .95f), Deep = Hex(0x1A1A1A), Accent = new(.66f, .24f, 0, 1),
+            Slab = Hex(0xC7C7CD), Pick = new(.92f, .66f, .36f, .95f), Deep = Hex(0x1A1A1A), Accent = new(.66f, .24f, 0, 1),
         },
     };
 
@@ -152,13 +152,13 @@ internal static class GameThemes
         Name = "Clear Green", Folder = "img05/", Bright = false, Round = 0,
         Palette = new()
         {
-            Surface = Hex(0x214918), Raised = Hex(0x2C5222), Hover = Hex(0x2F6B2A), FrameHover = Hex(0x3F8040),
+            Surface = Hex(0x356A1D), Raised = Hex(0x2C5222), Hover = Hex(0x2F6B2A), FrameHover = Hex(0x3F8040),
             Text = Hex(0xFFFFFF), Muted = Hex(0xC6D4C2), Word = Hex(0xFFFFFF),
             Rim = Hex(0x6FA850), Bronze = Hex(0x9ED46C), Accent = Hex(0xD2F2A0), Glow = Hex(0x7E6C34), Bar = Hex(0xA8741C), Alert = Hex(0xFFB060),
         },
         Tones = new()
         {
-            Window = Rgb(33, 73, 24, .88f), Focused = Rgb(82, 138, 33, .11f), Menu = Rgb(41, 65, 16, .95f), Panel = Rgb(42, 93, 59, .94f),
+            Window = Rgb(33, 73, 24, .88f), Focused = Rgb(82, 138, 33, .11f), Gradation = Rgb(96, 178, 41, .32f), Menu = Rgb(41, 65, 16, .95f), Panel = new(0, 0, 0, .2f),
             Button = Rgb(72, 125, 19), Plate = Rgb(61, 115, 79), DropDown = Rgb(56, 139, 75), Tab = Rgb(45, 97, 22), TabOn = Rgb(16, 61, 0),
             Field = Rgb(68, 102, 51, .93f), FieldOn = Amber, RowOn = Rgb(239, 158, 74, .34f), RowHover = Rgb(115, 219, 123, .34f), Header = Rgb(40, 124, 60), List = Rgb(41, 106, 57, .98f),
         },
@@ -168,7 +168,7 @@ internal static class GameThemes
             Icon = Hex(0xCDE6C5), IconShade = Soot, Note = Hex(0xDDF2D6), Disc = Rgb(57, 101, 41), RowEdge = new(.65f, .9f, .5f, .4f), GrooveDark = Shade, GrooveLight = Sheen,
             SwitchOn = new(.36f, .68f, .12f, 1), SwitchOnShine = new(.54f, .84f, .28f, 1), Main = new(.42f, .74f, .10f, .95f), Badge = new(.24f, .54f, .08f, 1), BadgeEdge = new(0, 0, 0, .4f),
             SwitchOff = new(.22f, .38f, .18f, 1), SwitchShine = new(.29f, .48f, .24f, 1), SwitchEdge = new(0, 0, 0, .5f),
-            Slab = Hex(0x26501C), Pick = new(.42f, .36f, .13f, .95f), Deep = Hex(0x16300F), Accent = new(.62f, .92f, .30f, 1),
+            Slab = Hex(0x356A1D), Pick = new(.42f, .36f, .13f, .95f), Deep = Hex(0x16300F), Accent = new(.62f, .92f, .30f, 1),
         },
     };
 
@@ -178,13 +178,13 @@ internal static class GameThemes
         Name = "Clear Gray", Folder = "img06/", Bright = false, Round = 0,
         Palette = new()
         {
-            Surface = Hex(0x293039), Raised = Hex(0x383A3E), Hover = Hex(0x4A4D52), FrameHover = Hex(0x5C5F64),
+            Surface = Hex(0x3E4349), Raised = Hex(0x383A3E), Hover = Hex(0x4A4D52), FrameHover = Hex(0x5C5F64),
             Text = Hex(0xFFFFFF), Muted = Hex(0xC0C0C0), Word = Hex(0xFFFFFF),
             Rim = Hex(0x7E8288), Bronze = Hex(0xB4B4B4), Accent = Hex(0xE6C07A), Glow = Hex(0x826040), Bar = Hex(0xA8741C), Alert = Hex(0xF08E37),
         },
         Tones = new()
         {
-            Window = Rgb(41, 48, 57, .88f), Focused = Rgb(107, 113, 115, .11f), Menu = Rgb(41, 40, 41, .95f), Panel = Rgb(67, 67, 67, .94f),
+            Window = Rgb(41, 48, 57, .88f), Focused = Rgb(107, 113, 115, .11f), Gradation = Rgb(106, 106, 108, .32f), Menu = Rgb(41, 40, 41, .95f), Panel = new(0, 0, 0, .2f),
             Button = Rgb(101, 101, 101), Plate = Rgb(87, 87, 87), DropDown = Rgb(97, 96, 97), Tab = Rgb(74, 74, 74), TabOn = Rgb(41, 40, 41),
             Field = Rgb(68, 68, 68, .93f), FieldOn = Amber, RowOn = Rgb(239, 158, 74, .34f), RowHover = Rgb(132, 130, 132, .34f), Header = Rgb(82, 82, 82), List = Rgb(75, 77, 75, .98f),
         },
@@ -193,7 +193,7 @@ internal static class GameThemes
             Icon = Hex(0xD6D3D6), IconShade = Soot, Note = Hex(0xE2E0E2), Disc = Rgb(82, 85, 90), RowEdge = new(1, 1, 1, .25f), GrooveDark = Shade, GrooveLight = Sheen,
             SwitchOn = new(.56f, .60f, .66f, 1), SwitchOnShine = new(.70f, .74f, .80f, 1), Main = new(.52f, .57f, .64f, .95f), Badge = new(.44f, .48f, .54f, 1), BadgeEdge = new(0, 0, 0, .4f),
             SwitchOff = new(.25f, .26f, .28f, 1), SwitchShine = new(.32f, .33f, .35f, 1), SwitchEdge = new(0, 0, 0, .5f),
-            Slab = Hex(0x2C333C), Pick = new(.43f, .31f, .19f, .95f), Deep = Hex(0x262626), Accent = new(.96f, .58f, .16f, 1),
+            Slab = Hex(0x3E4349), Pick = new(.43f, .31f, .19f, .95f), Deep = Hex(0x262626), Accent = new(.96f, .58f, .16f, 1),
         },
     };
 
@@ -203,13 +203,13 @@ internal static class GameThemes
         Name = "Clear Pink", Folder = "img07/", Bright = true, Round = 0,
         Palette = new()
         {
-            Surface = Hex(0xFFB2E7), Raised = Hex(0xFFC4EE), Hover = Hex(0xF29AD6), FrameHover = Hex(0xFFD8F5),
+            Surface = Hex(0xFAB1E5), Raised = Hex(0xFFC4EE), Hover = Hex(0xF29AD6), FrameHover = Hex(0xFFD8F5),
             Text = Hex(0x4C284C), Muted = Hex(0x664466), Word = Hex(0x4C284C),
             Rim = Hex(0xC0609C), Bronze = Hex(0x9A3E78), Accent = Hex(0x94206A), Glow = Hex(0xF4EE8A), Bar = Hex(0xF0CC58), Alert = Hex(0x9C1A55),
         },
         Tones = new()
         {
-            Window = Rgb(255, 178, 231, .88f), Focused = Rgb(255, 255, 255, .11f), Menu = Rgb(255, 155, 231, .95f), Panel = Rgb(223, 147, 202, .94f),
+            Window = Rgb(255, 178, 231, .88f), Focused = Rgb(255, 255, 255, .11f), Gradation = Rgb(240, 176, 225, .32f), Menu = Rgb(255, 155, 231, .95f), Panel = Rgb(206, 84, 176, .2f),
             Button = Rgb(244, 109, 211), Plate = Rgb(179, 84, 152), DropDown = Rgb(233, 117, 214), Tab = Rgb(240, 122, 208), TabOn = Rgb(206, 83, 173),
             Field = Rgb(238, 136, 204, .93f), FieldOn = Amber, RowOn = Rgb(247, 255, 123, .34f), RowHover = Rgb(214, 85, 181, .34f), Header = Rgb(239, 136, 218), List = Rgb(239, 147, 214, .98f),
         },
@@ -220,7 +220,7 @@ internal static class GameThemes
             GrooveDark = new(.6f, .2f, .46f, .35f), GrooveLight = new(1, 1, 1, .5f),
             SwitchOn = new(.84f, .14f, .55f, 1), SwitchOnShine = new(.95f, .36f, .70f, 1), Main = new(.70f, .06f, .44f, .95f), Badge = new(.74f, .10f, .47f, 1), BadgeEdge = new(.4f, .05f, .28f, .6f),
             SwitchOff = new(.84f, .62f, .77f, 1), SwitchShine = new(.91f, .72f, .85f, 1), SwitchEdge = new(.5f, .15f, .38f, .5f),
-            Slab = Hex(0xFFBCEA), Pick = new(.97f, .95f, .55f, .95f), Deep = Hex(0x4C284C), Accent = new(.62f, .05f, .40f, 1),
+            Slab = Hex(0xFAB1E5), Pick = new(.97f, .95f, .55f, .95f), Deep = Hex(0x4C284C), Accent = new(.62f, .05f, .40f, 1),
         },
     };
 

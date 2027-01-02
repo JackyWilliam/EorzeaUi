@@ -17,7 +17,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         ["ButtonA"] = new(100, 28), ["CheckBoxA"] = new(32, 16), ["RadioButtonA"] = new(32, 16), ["TabButtonA"] = new(88, 52), ["DropDownA"] = new(56, 24),
         ["TextInputA"] = new(72, 24), ["NumericStepperB"] = new(80, 28), ["SliderGaugeHorizontalA"] = new(56, 16), ["ScrollBarA"] = new(8, 16),
         ["ListItemA"] = new(64, 44), ["ListItemB"] = new(48, 52), ["ListA"] = new(32, 48), ["ListB"] = new(32, 64), ["BgParts"] = new(178, 98), ["CircleButtons"] = new(252, 160),
-        ["WindowA_Button"] = new(60, 28), ["WindowA_Line"] = new(32, 4), ["Parameter_Gauge"] = new(160, 152), ["Title"] = new(256, 152),
+        [Gradation] = new(32, 28), ["WindowA_Button"] = new(60, 28), ["WindowA_Line"] = new(32, 4), ["Parameter_Gauge"] = new(160, 152), ["Title"] = new(256, 152),
         ["WindowA_BgSelected_Corner"] = new(32, 96), ["WindowA_BgSelected_H"] = new(32, 96), ["WindowA_BgSelected_V"] = new(32, 32), ["WindowA_BgSelected_HV"] = new(32, 32),
         ["WindowA_BgNormal_Corner"] = new(32, 96), ["WindowA_BgNormal_H"] = new(32, 96), ["WindowA_BgNormal_V"] = new(32, 32), ["WindowA_BgNormal_HV"] = new(32, 32),
         ["WindowF_BgNormal_Corner"] = new(32, 96), ["WindowF_BgNormal_H"] = new(32, 96), ["WindowF_BgNormal_V"] = new(32, 32), ["WindowF_BgNormal_HV"] = new(32, 32),
@@ -30,13 +30,17 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     // 正在操作的窗口用的那张底
     private const string Selected = "WindowA_BgSelected";
 
+    // 盖在窗口底上的渐变
+    private const string Gradation = "WindowA_Gradation";
+
     // 带这个前缀的取游戏深色主题的同名贴图，给浅色文字的菜单垫底
     private const string Night = "Night_";
 
     // 施法条和标题画面不分主题，只在默认目录里；默认目录就是深色主题。
     public static string PathFor(string name, GameTheme theme, bool high)
     {
-        var shared = name is "Parameter_Gauge" or "Title" || name.StartsWith(Night);
+        // 渐变只有透明系列有，别的主题取默认目录里那张空白的，省得每处都判断有没有这张图
+        var shared = name is "Parameter_Gauge" or "Title" || name.StartsWith(Night) || name == Gradation && !theme.Graded;
         return "ui/uld/" + (shared ? "" : theme.Folder) + name.Replace(Night, "") + (high ? "_hr1" : "") + ".tex";
     }
 
@@ -52,6 +56,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         ("ButtonA", new(0, 0, 100, 28), x => x.Button),
         ("BgParts", new(33, 65, 32, 32), x => x.Plate),
         ("BgParts", new(0, 65, 32, 32), x => x.Panel),
+        ("BgParts", new(34, 38, 26, 26), x => x.Panel),
         ("DropDownA", new(0, 0, 44, 23), x => x.DropDown),
         ("TabButtonA", new(0, 0, 88, 26), x => x.Tab),
         ("TabButtonA", new(0, 26, 88, 26), x => x.TabOn),
@@ -61,6 +66,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         ("ListItemA", new(0, 22, 64, 22), x => x.RowHover),
         ("ListItemB", new(0, 24, 48, 28), x => x.Header),
         ("ListB", new(0, 0, 32, 32), x => x.List),
+        (Gradation, new(6, 2, 24, 24), x => x.Gradation ?? default),
     ];
 
     public static bool IsPaper(string name) => name.StartsWith("Window") && name.Contains("_Bg");
@@ -531,16 +537,28 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         switch (paper)
         {
             case Paper.List: Nine(draw, "ListB", default, new(32), min - new Vector2(4, 2) * s, max + new Vector2(4, 7) * s, new(10, 12, 10, 10), s, new(1, 1, 1, alpha)); break;
+            // 透明系列里实心面板和窗口的渐变底不是一个颜色，像贴上去的色块；用游戏自己铺大片内容的半透明凹槽，跟着窗口的颜色走
+            case Paper.Panel when Theme.Veiled: Nine(draw, "BgParts", new(34, 38), new(26), min, max, new(6), s, new(1, 1, 1, alpha)); break;
             case Paper.Panel: Nine(draw, "BgParts", new(0, 65), new(32), min - new Vector2(5, 4) * s, max + new Vector2(3, 4) * s, new(10), s, new(1, 1, 1, alpha)); break;
             case Paper.Dark: Frame(draw, Night + "WindowH_Bg_", min - new Vector2(5, 4) * s, max + new Vector2(5, 8) * s, 16, 16, 16, false, alpha); break;
             case Paper.Menu: Frame(draw, "WindowH_Bg_", min - new Vector2(5, 4) * s, max + new Vector2(5, 8) * s, 16, 16, 16, false, alpha); break;
             case Paper.Tip: Frame(draw, "WindowF_BgNormal_", min - new Vector2(5, 5) * s, max + new Vector2(5, 6) * s, 16, 64, 32, true, alpha); break;
-            // 游戏给正在操作的窗口套一圈边：浅色和深色是黄铜，经典是银色，透明系列是一层发光的边，要叠在普通底上
-            case Paper.Focused:
-                if (Theme.Veiled) Sheet(draw, Paper.Window, min, max, alpha);
-                Frame(draw, Selected + "_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
-            default: Frame(draw, "WindowA_BgNormal_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
+            default: WindowSheet(draw, paper == Paper.Focused, min, max, alpha); break;
         }
+    }
+
+    // 窗口的底，层次和先后照游戏的布局文件：普通底、正在操作时的边、渐变。
+    private void WindowSheet(ImDrawListPtr draw, bool focused, Vector2 min, Vector2 max, float alpha)
+    {
+        var s = Scale;
+        Vector2 from = min - new Vector2(6, 6) * s, to = max + new Vector2(6, 15) * s;
+
+        // 正在操作的窗口套一圈边：浅色和深色是黄铜，经典是银色，这三套自带底；透明系列只是一圈光，要叠在普通底上
+        if (!focused || Theme.Veiled) Frame(draw, "WindowA_BgNormal_", from, to, 16, 64, 32, true, alpha);
+        if (focused) Frame(draw, Selected + "_", from, to, 16, 64, 32, true, alpha);
+
+        // 整张拉伸铺满，离贴图边缘上左右各 4、下 12
+        if (Theme.Graded) Part(draw, Gradation, new(6, 2), new(24, 24), from + new Vector2(4, 4) * s, to - new Vector2(4, 12) * s, new(1, 1, 1, alpha));
     }
 
     // 四角、上下边、左右边、中间分别在四张贴图里。有纸纹的按原尺寸平铺，拉伸会把纹理放大；纯色的直接拉伸，少画很多块。
