@@ -1,8 +1,9 @@
 using System.Numerics;
 using Dalamud;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Configuration.Internal;
+using Dalamud.Interface;
 using Dalamud.Interface.Colors;
+using Dalamud.Interface.Components;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -12,189 +13,278 @@ using Group = Dalamud.Interface.Internal.PluginCategoryManager.GroupKind;
 
 namespace EorzeaUi.Windows;
 
-// 插件安装器：左边分类，中间紧凑列表，右边是选中插件的详情。原版点开一个插件就把整个列表往下推，
-// 按钮藏在展开的内容里；这里列表不动，操作固定在右上方。
-// 数据收集、安装、更新、启用、删除、右键菜单和弹窗全部交给卫月自己的安装器，不另写一套。
+// 国际服的插件安装器，按国服新版安装器的排法重排：左边可以收起的边栏，中间的列表每一行就能开关和更新，
+// 点开某个插件时右边才出现详情。数据、安装、更新、启停和弹窗全部交给卫月自己的安装器，不另写一套。
 internal sealed class InstallerView
 {
     private readonly IInstaller installer;
     private readonly GameArt art;
-    private readonly QuickSearch quick;
     private readonly Options options;
+    private readonly Heading heading;
     private readonly Action save;
-    private readonly Nav side;
+    private readonly InstallerSidebar side;
     private readonly WaitDialog wait;
     private readonly PluginList plugins;
     private readonly PluginDetail detail;
-    private bool typeAgain, grouped;
+    private bool typeAgain;
+    private float updateWidth;
+    private float shown;
 
-    public InstallerView(IInstaller installer, GameArt art, QuickSearch quick, Options options, Action save)
+    public InstallerView(IInstaller installer, InstallerKit kit)
     {
-        (this.installer, this.art, this.quick, this.options, this.save) = (installer, art, quick, options, save);
-        side = new(art); wait = new(installer.Progress, art); detail = new(installer.Actions, installer.Images);
-        plugins = new(installer.List, installer.Repos, installer.Actions, installer.Images, detail.Restart);
+        this.installer = installer;
+        (art, options, heading, save) = (kit.Art, kit.Options, kit.Heading, kit.Save);
+        side = new(installer.Pages, art, kit.Quick, options, save);
+        wait = new(installer.Progress, art);
+        plugins = new(installer.List, installer.Actions, installer.Images, art, options);
+        detail = new(installer.Actions, installer.Images, heading);
     }
 
     private static float Scale => ImGuiHelpers.GlobalScale;
-    private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
-    private static PluginManager Manager => Service<PluginManager>.Get();
+
     private IInstallerPages Pages => installer.Pages;
+
     private IInstallerList Filter => installer.List;
 
     public void Draw() => installer.Frame(Contents);
 
     private void Contents()
     {
-        var footer = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 3;
-        using (ImRaii.Group())
+        // 列表要先算好：右边有没有详情，决定左边的边栏放不放得下
+        if (Pages.TakeChange())
         {
-            quick.Button();
-            using var nav = ImRaii.Child("##nav", new Vector2(QuickSearch.Width, -footer), true, ImGuiWindowFlags.AlwaysUseWindowPadding); if (nav) Navigation();
+            plugins.Rewind();
+            plugins.Close();
         }
-        ImGui.SameLine();
-        using (var body = ImRaii.Child("##body", new Vector2(0, -footer), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)) if (body) Body();
-        Footer();
+        var look = Pages.Look;
+        var rows = look.IsList && installer.Ready && Pages.Valid ? plugins.Rows(options.Grouped) : [];
+        var picked = plugins.Current(rows);
+        shown = Motion.Step(shown, picked is not null, .14f, .1f);
+
+        var room = ImGui.GetContentRegionAvail().X;
+        var width = side.Width(tight: picked is not null && room < 900 * GameArt.Scale);
+        // 边栏的底一直铺到窗口边上，和正文之间只隔一道刻痕
+        var draw = ImGui.GetWindowDrawList();
+        Vector2 from = ImGui.GetCursorScreenPos(), to = new(from.X + width, from.Y + ImGui.GetContentRegionAvail().Y);
+        var pad = ImGui.GetStyle().WindowPadding;
+        draw.PushClipRect(from - pad, to + pad, false);
+        draw.AddRectFilled(from - pad with { Y = 2 * Scale }, to + new Vector2(0, pad.Y), ImGui.GetColorU32(new Vector4(0, 0, 0, .05f)));
+        if (art.Skinned) art.Groove(draw, to.X, from.Y - 2 * Scale, to.Y + pad.Y);
+        draw.PopClipRect();
+
+        using (var bar = ImRaii.Child("##side", new Vector2(width - 6 * Scale, 0), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            if (bar) side.Draw(plugins.Close);
+        }
+        ImGui.SameLine(0, 6 * Scale + 10 * Scale);
+        using (var body = ImRaii.Child("##body", Vector2.Zero, false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            if (body) Body(look, rows, picked);
+        }
 
         installer.DrawPopups();
         wait.Draw(detail.Shown);
     }
 
-    private void Navigation()
+    private void Body(PageLook look, List<InstallerRow> rows, InstallerRow? picked)
     {
-        foreach (var group in Pages.Groups())
+        var s = GameArt.Scale;
+        var room = ImGui.GetContentRegionAvail().X;
+        if (picked is not { } row)
         {
-            // 点已经展开的分组就回到它的第一个分类，这样指着时亮起来的每一行点了都有反应
-            // 分组收起时看不到里面的“可更新”，把有几个写在分组上
-            var waiting = !group.Open && group.Updates > 0;
-            if (side.Item(group.Name + "##group", false, group.Open, tail: waiting ? F($"{group.Updates} 个可更新") : group.Count == 0 ? null : group.Count.ToString(), ink: group.Open ? ImGuiColors.DalamudOrange : null, badge: waiting, brief: group.Updates.ToString())) Pages.Go(group.Kind);
-            // 搜索时标出含有匹配结果的分类
-            if (group.Open) foreach (var category in Pages.Categories(group.Kind))
-                if (side.Item(category.Name, category.Selected, null, 14, category.Updates == 0 ? null : category.Updates.ToString(), category.Highlighted ? ImGuiColors.DalamudOrange : null, category.Updates > 0)) Pages.Go(category.Kind);
-            ImGui.Separator();
-        }
-    }
-
-    private void Body()
-    {
-        FollowGrouping();
-        var look = Pages.Look;
-        Toolbar(look.Search);
-        if (!installer.DrawLoading() || !Pages.Valid) return;
-        if (Manager.SafeMode) ImGui.TextColored(ImGuiColors.WarningForeground, T("安全模式：没有加载任何插件，可以在这里删除出问题的插件，然后重启游戏。"));
-        if (installer.NewDalamud is { } version) ImGui.TextColored(ImGuiColors.WarningForeground, F($"卫月有新版本 {version}，重启游戏后生效。"));
-        if (Pages.TakeChange()) plugins.Rewind();
-
-        // 这几页本来就不是插件列表，沿用原来的内容，占满右侧。
-        if (!look.IsList)
-        {
-            using var page = ImRaii.Child("##page", Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding);
-            if (page) Pages.DrawPage();
+            Page(look, rows);
             return;
         }
 
-        var rows = plugins.Rows(grouped);
-        if (rows.Count == 0) { Empty(Pages.Group, Pages.Category); return; }
-        plugins.Current(rows);
-        // 窗口缩到最小时先保住右边详情的宽度，西文的一排按钮才放得下
-        var width = MathF.Floor(Math.Min(ImGui.GetContentRegionAvail().X * .44f, ImGui.GetContentRegionAvail().X - 330 * Scale));
-        using (var list = ImRaii.Child("##list", new Vector2(width, 0), true, ImGuiWindowFlags.AlwaysUseWindowPadding)) if (list) plugins.Draw(rows, grouped);
-        ImGui.SameLine();
-        // 列表里可能刚点了别的插件，要重新问一次。每个插件各用一个子窗口，滚到哪里才会分开记
-        var row = plugins.Current(rows);
-        using (var page = ImRaii.Child("##detail" + row.Key, Vector2.Zero, true, ImGuiWindowFlags.AlwaysUseWindowPadding)) if (page) detail.Draw(row);
+        // 两栏放不下时，详情占满右侧，用“返回列表”回去
+        if (room < 620 * s)
+        {
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.ArrowLeft, T("返回列表"))) plugins.Close();
+            Detail(row, Vector2.Zero, closable: false);
+            return;
+        }
+
+        var width = MathF.Floor(Math.Clamp(room * .42f, 310 * s, 480 * s));
+        using (var page = ImRaii.Child("##page", new Vector2(room - width - 14 * s, 0), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            if (page) Page(look, rows);
+        }
+        ImGui.SameLine(0, 14 * s);
+        var at = ImGui.GetCursorScreenPos();
+        if (art.Skinned) art.Groove(ImGui.GetWindowDrawList(), at.X - 7 * s, at.Y, at.Y + ImGui.GetContentRegionAvail().Y);
+        Detail(row, new(width, 0), closable: true);
+    }
+
+    // 每个插件各用一个子窗口，滚到哪里才会分开记
+    private void Detail(InstallerRow row, Vector2 size, bool closable)
+    {
+        using var fade = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * Motion.Ease(shown));
+        using var page = ImRaii.Child("##detail" + row.Key, size, false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        if ((bool)page && detail.Draw(row, closable)) plugins.Close();
+    }
+
+    private void Page(PageLook look, List<InstallerRow> rows)
+    {
+        Title(look, rows.Count);
+        Toolbar(look.Search);
+        Notices();
+        if (!Pages.Valid) return;
+
+        // 这几页本来就不是插件列表，沿用卫月原来的内容
+        using var content = ImRaii.Child(look.IsList ? "##list" : "##page", Vector2.Zero, false);
+        if (!content) return;
+        if (!look.IsList) Pages.DrawPage();
+        else if (rows.Count > 0) plugins.Draw(rows, options.Grouped);
+        else if (installer.Ready) Empty();
+    }
+
+    // 页名和数量在左边，这一页能做的事在右边
+    private void Title(PageLook look, int count)
+    {
+        var start = ImGui.GetCursorPos();
+        var end = ImGui.GetWindowContentRegionMax().X;
+        var side = ImGui.GetFrameHeight();
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var tools = installer.Tools;
+
+        end -= side;
+        ImGui.SetCursorPos(new(end, start.Y));
+        using (ImRaii.Disabled(tools.Refreshing || installer.Actions.Busy))
+        {
+            if (Buttons.Flat("refresh", FontAwesomeIcon.Sync, tools.Refreshing ? T("正在刷新……") : T("刷新仓库并检查更新"))) tools.Refresh();
+        }
+
+        if (Pages.Group == Group.DevTools)
+        {
+            var scan = ImGuiHelpers.GetButtonSize(T("扫描开发版插件")).X;
+            end -= scan + gap;
+            ImGui.SetCursorPos(new(end, start.Y));
+            if (ImGui.Button(T("扫描开发版插件"))) tools.ScanDevPlugins();
+        }
+        else if (look.IsList && tools.OffersUpdateAll)
+        {
+            // 按钮上的字由卫月定，随更新的进度变，所以按上一帧的宽度靠右放
+            end -= updateWidth + gap;
+            ImGui.SetCursorPos(new(end, start.Y));
+            using (Buttons.Main()) tools.DrawUpdateAll();
+            updateWidth = ImGui.GetItemRectSize().X;
+        }
+
+        ImGui.SetCursorPos(start + new Vector2(0, MathF.Round((side - Heading.Size) * .5f)));
+        var number = look.IsList && installer.Ready ? count.ToString() : "";
+        heading.Line(look.Title, end - start.X - gap * 2 - ImGui.CalcTextSize(number).X);
+        if (number.Length > 0)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosY(start.Y + (side - ImGui.GetTextLineHeight()) * .5f + Scale);
+            ImGui.TextColored(ImGuiColors.DalamudGrey3, number);
+        }
+        ImGui.SetCursorPos(start + new Vector2(0, side + ImGui.GetStyle().ItemSpacing.Y));
     }
 
     private void Toolbar(SearchBar bar)
     {
         if (bar == SearchBar.Hidden) return;
-        var plain = bar != SearchBar.Plugins; var disabled = bar == SearchBar.Disabled;
-        var style = ImGui.GetStyle(); var sort = Room(130) * Scale; var caption = Filter.Filtered ? T("筛选中") : T("筛选"); var filter = ImGuiHelpers.GetButtonSize(caption).X;
-        var room = ImGui.GetContentRegionAvail().X;
-        using (ImRaii.Disabled(disabled))
-        {
-            var width = plain ? room : room - sort - filter - style.ItemSpacing.X * 2;
-            var text = Filter.Search; var clear = !disabled && text.Length > 0 ? ClearButton(width) : null;
-            // 清空之后接着能打字，不用再点一次输入框
-            if (typeAgain) { ImGui.SetKeyboardFocusHere(); typeAgain = false; }
-            ImGui.SetNextItemWidth(width);
-            var changed = ImGui.InputTextWithHint("##search", bar == SearchBar.Log ? T("搜索日志") : T("搜索插件名称、作者或简介"), ref text, 256, ImGuiInputTextFlags.AutoSelectAll);
-            if (ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape)) Filter.ClearSearch(); else if (changed) Filter.Search = text;
-            clear?.Invoke();
-        }
+        var plain = bar == SearchBar.Log;
+        var gap = ImGui.GetStyle().ItemSpacing.X;
+        var side = ImGui.GetFrameHeight();
+        var sort = Room(118) * Scale;
+        var width = ImGui.GetContentRegionAvail().X - (plain ? 0 : sort + side * 2 + gap * 3);
+        Search(plain ? T("搜索日志") : T("搜索插件名称、作者或简介"), width);
         if (plain) return;
-        ImGui.SameLine(); Filter.DrawSort(sort);
+
         ImGui.SameLine();
-        if (ImGui.Button(caption + "###filterButton")) ImGui.OpenPopup("##filter");
-        using var popup = ImRaii.Popup("##filter", ImGuiWindowFlags.AlwaysAutoResize);
-        if (!popup) return;
-        Filter.DrawFilter();
-        ImGui.Separator();
-        // 国服原版要到“卫月设置 → 插件”里才能改，那里叫“使用库分类”；国际服没有这一项
-        if (ImGui.Checkbox(T("按来源仓库分组"), ref grouped))
+        Filter.DrawSort(sort);
+
+        ImGui.SameLine();
+        if (Buttons.Round("filter", FontAwesomeIcon.Filter, Filter.Filtered, Filter.Filtered ? T("筛选中") : T("筛选"))) ImGui.OpenPopup("##filter");
+        using (var popup = ImRaii.Popup("##filter", ImGuiWindowFlags.AlwaysAutoResize))
         {
-            options.Grouped = grouped;
-            if (Compat.DalamudGrouping is not null) { options.DalamudGrouped = Compat.DalamudGrouping = grouped; Config.QueueSave(); }
+            if (popup) Filter.DrawFilter();
+        }
+
+        ImGui.SameLine();
+        if (Buttons.Round("group", FontAwesomeIcon.LayerGroup, options.Grouped, T("按来源仓库分组")))
+        {
+            options.Grouped = !options.Grouped;
             save();
         }
     }
 
-    private void FollowGrouping()
+    private void Search(string hint, float width)
     {
-        if (Compat.DalamudGrouping is { } theirs && options.DalamudGrouped != theirs)
+        var text = Filter.Search;
+        var clear = text.Length > 0 ? ClearButton(width) : null;
+        // 清空之后接着能打字，不用再点一次输入框
+        if (typeAgain)
         {
-            if (options.DalamudGrouped is not null) options.Grouped = theirs;
-            options.DalamudGrouped = theirs; save();
+            ImGui.SetKeyboardFocusHere();
+            typeAgain = false;
         }
-        grouped = options.Grouped;
+        ImGui.SetNextItemWidth(width);
+        var changed = ImGui.InputTextWithHint("##search", hint, ref text, 256, ImGuiInputTextFlags.AutoSelectAll);
+        if (ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape)) Filter.ClearSearch();
+        else if (changed) Filter.Search = text;
+        clear?.Invoke();
     }
 
     // 搜索框右端的小叉。点击区要赶在输入框之前放：ImGui 里先放的先收到点击，反过来点叉就成了点进输入框。
     // 图案要等输入框画完才能画上去，所以交给调用方在后面执行。
     private Action ClearButton(float width)
     {
-        var from = ImGui.GetCursorScreenPos(); var side = ImGui.GetFrameHeight(); var corner = from + new Vector2(width - side, 0);
+        var from = ImGui.GetCursorScreenPos();
+        var side = ImGui.GetFrameHeight();
+        var corner = from + new Vector2(width - side, 0);
         ImGui.SetCursorScreenPos(corner);
-        var pressed = ImGui.InvisibleButton("##clear", new Vector2(side)); bool hovered = ImGui.IsItemHovered(), held = ImGui.IsItemActive();
+        var pressed = ImGui.InvisibleButton("##clear", new Vector2(side));
+        bool hovered = ImGui.IsItemHovered(), held = ImGui.IsItemActive();
         if (hovered) ImGui.SetTooltip(T("清空"));
         ImGui.SetCursorScreenPos(from);
         return () =>
         {
-            var draw = ImGui.GetWindowDrawList(); var max = ImGui.GetItemRectMax();
+            var draw = ImGui.GetWindowDrawList();
+            var max = ImGui.GetItemRectMax();
             // 字太长会伸到叉的下面，把那一截底子重画一遍盖住
             if (ImGui.CalcTextSize(Filter.Search).X > width - side - ImGui.GetStyle().FramePadding.X)
             {
                 var typing = ImGui.IsItemActive();
-                draw.PushClipRect(corner, max, true); art.Field(draw, from, max, false, typing, false); draw.PopClipRect();
+                draw.PushClipRect(corner, max, true);
+                art.Field(draw, from, max, false, typing, false);
+                draw.PopClipRect();
             }
             art.Close(draw, corner + new Vector2(side * .5f), 18 * Scale, held, hovered);
-            if (pressed) { Filter.ClearSearch(); typeAgain = true; }
+            if (!pressed) return;
+            Filter.ClearSearch();
+            typeAgain = true;
         };
     }
 
-    private static void Empty(Group group, Category category)
+    // 列表上方的提示条，都不挡住下面已经能用的内容
+    private void Notices()
     {
-        ImGuiHelpers.ScaledDummy(60);
-        using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey);
-        ImGuiHelpers.CenteredText(category switch
+        if (!installer.Ready) Notice.Draw(Notice.Tone.Info, T("正在加载插件……"));
+        if (Service<PluginManager>.Get().SafeMode) Notice.Draw(Notice.Tone.Warning, T("安全模式：没有加载任何插件，可以在这里删除出问题的插件，然后重启游戏。"));
+        if (installer.NewDalamud is { } version) Notice.Draw(Notice.Tone.Warning, F($"卫月有新版本 {version}，重启游戏后生效。"));
+        var failed = installer.Tools.FailedRepos;
+        if (failed.Count == 0) return;
+        if (Notice.Draw(Notice.Tone.Error, F($"{failed.Count} 个仓库刷新失败"), T("重试"), string.Join("\n", failed))) installer.Tools.Refresh();
+    }
+
+    private void Empty()
+    {
+        var text = Filter.Search.Length > 0 ? F($"没有找到和“{Filter.Search}”有关的插件") : Pages.Category switch
         {
             Category.UpdateablePlugins => T("所有插件都是最新版"),
             Category.FavoritePlugins => T("还没有收藏，右键列表里的插件可以收藏"),
             Category.IsTesting => T("没有接收测试版的插件，可以在插件右键菜单里开启"),
             Category.DevInstalled => T("没有开发版插件，可以在设置里添加"),
-            _ => group == Group.Installed ? T("没有符合条件的已安装插件") : T("没有找到符合条件的插件"),
-        });
-    }
-
-    private void Footer()
-    {
-        ImGui.Separator();
-        installer.Tools.DrawUpdateAll(); ImGui.SameLine();
-        using (ImRaii.Disabled(!Manager.ReposReady || installer.Actions.Busy)) if (ImGui.Button(Manager.ReposReady ? T("刷新列表") : T("正在刷新……"))) installer.Tools.Refresh();
-        if (installer.Tools.HasDevPlugins || Config.DevPluginLoadLocations.Count > 0) { ImGui.SameLine(); if (ImGui.Button(T("扫描开发版插件"))) installer.Tools.ScanDevPlugins(); }
-        var settings = ImGuiHelpers.GetButtonSize(T("卫月设置")).X; var close = ImGuiHelpers.GetButtonSize(T("关闭")).X;
-        ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - settings - close - ImGui.GetStyle().ItemSpacing.X);
-        if (ImGui.Button(T("卫月设置"))) Service<DalamudInterface>.Get().OpenSettings();
-        ImGui.SameLine();
-        if (ImGui.Button(T("关闭"))) installer.Tools.Close();
+            _ => Pages.Group == Group.Installed ? T("没有符合条件的已安装插件") : T("没有找到符合条件的插件"),
+        };
+        var s = GameArt.Scale;
+        var middle = ImGui.GetCursorScreenPos() + new Vector2(ImGui.GetContentRegionAvail().X * .5f, Math.Max(50 * s, ImGui.GetContentRegionAvail().Y * .28f));
+        art.Symbol(ImGui.GetWindowDrawList(), Filter.Search.Length > 0 ? FontAwesomeIcon.Search : FontAwesomeIcon.BoxOpen, middle, 30 * s);
+        ImGui.SetCursorScreenPos(new(ImGui.GetCursorScreenPos().X, middle.Y + 28 * s));
+        using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey);
+        ImGuiHelpers.CenteredText(Short.Fit(text, ImGui.GetContentRegionAvail().X));
     }
 }

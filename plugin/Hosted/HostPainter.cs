@@ -29,7 +29,7 @@ internal interface IHostSkin
 
 // 把国服安装器手画的每一笔认出来，换成游戏的样子。只看颜色的名字和形状，不看是哪一页、哪个类画的，
 // 所以他加页面、换排版都能跟着变；认不出来的那一笔照原样画。
-internal sealed class HostPainter(GameArt art, HostPalette palette, Func<IDisposable> large) : IDrawWatcher, IHostSkin
+internal sealed class HostPainter(GameArt art, HostPalette palette, Heading heading) : IDrawWatcher, IHostSkin
 {
     // 皮肤用绿色底表示“已开启”的图标按钮，画成套金环的样子
     private static readonly Vector4 On = new(.36f, .72f, .36f, 1);
@@ -198,8 +198,7 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Func<IDispos
         // 页面标题是把普通字号放大来写的，边缘发虚，改用本来就大的字体
         if (!icon && size > ImGui.GetFontSize() * 1.1f)
         {
-            using var crisp = large();
-            draw.AddText(ImGui.GetFont(), size, at, color, words);
+            heading.Draw(draw, size, at, color, words);
             return true;
         }
         return false;

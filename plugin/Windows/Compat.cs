@@ -14,7 +14,6 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
-using EorzeaUi.Hosted;
 
 namespace EorzeaUi.Windows;
 
@@ -24,16 +23,11 @@ internal static class Compat
 {
 #if GLOBAL
     // 国际服的安装器还是老排版，由我们重新排
-    public static (Action Draw, System.Numerics.Vector2? Least, Action? Restore) Installer(PluginInstallerWindow window, GameArt art, QuickSearch quick, Options options, HostSkin host, Action save)
-    {
-        var installer = new GlobalInstaller(window);
-        return (new InstallerView(installer, art, quick, options, save).Draw, installer.Least, null);
-    }
+    public static (Action Draw, Action? Restore) Installer(PluginInstallerWindow window, InstallerKit kit)
+        => (new InstallerView(new GlobalInstaller(window), kit).Draw, null);
     // 国际服的仓库在设置里管理，下面的 Unlisted 里有
     public static Action<DalamudInterface>? Repositories => null;
 
-    // 国际服没有按仓库分组的功能
-    public static bool? DalamudGrouping { get => null; set { } }
     public static string DefaultRepo => PluginRepository.MainRepoUrl;
 
     // 官方仓库的图标统一放在卫月的服务器上，第三方插件的才按清单里的网址取
@@ -77,14 +71,13 @@ internal static class Compat
     public static Action<DalamudInterface>? Repositories => ui => ui.pluginWindow.OpenToRepositories();
 
     // 国服的安装器几天就改一次内部结构，所以画面直接用它自己的，只换画法。这里只用到窗口的公开接口，它怎么改都接得上
-    public static (Action Draw, System.Numerics.Vector2? Least, Action? Restore) Installer(IWindow window, GameArt art, QuickSearch quick, Options options, HostSkin host, Action save)
+    public static (Action Draw, Action? Restore) Installer(IWindow window, InstallerKit kit)
     {
-        var button = quick.TitleButton();
+        var button = kit.Quick.TitleButton();
         window.TitleBarButtons.Add(button);
-        return (host.Wrap(window), null, () => window.TitleBarButtons.Remove(button));
+        return (kit.Host.Wrap(window), () => window.TitleBarButtons.Remove(button));
     }
 
-    public static bool? DalamudGrouping { get => Service<DalamudConfiguration>.Get().PluginListGroupMode == PluginGroupMode.ByRepo; set => Service<DalamudConfiguration>.Get().PluginListGroupMode = value == true ? PluginGroupMode.ByRepo : PluginGroupMode.None; }
     public static string DefaultRepo => PluginRepository.DEFAULT_SOIL_REPO_URL;
 
     public static IDalamudTextureWrap? Icon(PluginImageCache cache, LocalPlugin? plugin, IPluginManifest manifest) => cache.TryGetIcon(plugin, manifest, out var icon, out _) ? icon : null;

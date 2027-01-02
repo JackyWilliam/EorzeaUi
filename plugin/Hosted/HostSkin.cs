@@ -11,7 +11,7 @@ internal sealed class HostSkin(Func<nint> cimgui, GameArt art, Func<IDisposable>
     // 安装器的强调色都从这个蓝色推出来：文字用它掺三成半正文色，按钮用它压暗三成。换成它以后得到的是游戏里的橙褐色
     private static readonly Vector4 Accent = new(.80f, .33f, 0, 1);
 
-    private readonly HostPainter painter = new(art, new(), large);
+    private readonly HostPainter painter = new(art, new(), new(large));
     private DrawTap? tap;
     private bool broken;
 

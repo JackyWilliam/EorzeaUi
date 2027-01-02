@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 
@@ -28,8 +29,8 @@ internal sealed class Nav(GameArt art)
     // 刚画的这一行名称是否省略了一截
     public bool Cut { get; private set; }
 
-    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量，badge 把它画成醒目的标签，brief 是名称放不下时改用的短标签。
-    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, bool badge = false, string? brief = null)
+    // caret：null 是普通一行，true/false 是展开/收起的分组。tail 是右端的数量，badge 把它画成醒目的标签，brief 是名称放不下时改用的短标签，icon 画在名称前面。
+    public bool Item(string label, bool selected, bool? caret = null, float indent = 0, string? tail = null, Vector4? ink = null, bool badge = false, string? brief = null, FontAwesomeIcon? icon = null)
     {
         var s = GameArt.Scale; var id = ImGui.GetID(label); var min = ImGui.GetCursorScreenPos();
         var size = new Vector2(ImGui.GetContentRegionAvail().X, RowHeight); var max = min + size;
@@ -53,6 +54,11 @@ internal sealed class Nav(GameArt art)
             else ImGuiP.RenderArrow(draw, new(x - 2 * s, middle - ImGui.GetFontSize() * .4f), ImGui.GetColorU32(ImGuiCol.Text), open ? ImGuiDir.Down : ImGuiDir.Right, .8f);
             x += 14 * s;
         }
+        if (icon is { } picture)
+        {
+            Symbol(draw, picture, new(x + 9 * s, middle), selected, ink);
+            x += 24 * s;
+        }
         // 指着时文字会往右让一点，按让过去以后的位置算放不放得下
         var name = label.Split("##")[0]; float room = max.X - 8 * s, start = x + 4 * s * (1 - amount);
         if (brief is not null && badge && start + ImGui.CalcTextSize(name).X > room - BadgeWidth(tail!) - 6 * s) tail = brief;
@@ -69,6 +75,43 @@ internal sealed class Nav(GameArt art)
         draw.AddText(new(x, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ink ?? ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), shown);
         draw.PopClipRect();
         return pressed;
+    }
+
+    // 边栏收起后的一行：只有图标，要提醒时右上角加一个点
+    public bool Mini(FontAwesomeIcon icon, string label, bool selected, Vector4? ink, bool dot)
+    {
+        var s = GameArt.Scale;
+        var min = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, RowHeight);
+        bool pressed;
+        using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero))
+        using (ImRaii.PushColor(ImGuiCol.Header, 0u).Push(ImGuiCol.HeaderHovered, 0u).Push(ImGuiCol.HeaderActive, 0u))
+        {
+            pressed = ImGui.Selectable("##" + label, false, ImGuiSelectableFlags.None, size);
+        }
+        if (!ImGui.IsItemVisible()) return pressed;
+
+        var id = ImGui.GetID(label);
+        var hovered = ImGui.IsItemHovered();
+        var amount = Math.Clamp(lit.GetValueOrDefault(id) + ImGui.GetIO().DeltaTime / (hovered ? .06f : -.12f), 0, 1);
+        lit[id] = amount;
+        var draw = ImGui.GetWindowDrawList();
+        if (art.Skinned) art.NavRow(draw, min, min + size, selected, amount);
+        else Plain(draw, min, min + size, selected, false, amount);
+        var middle = min + size * .5f;
+        Symbol(draw, icon, middle, selected, ink);
+        if (dot) draw.AddCircleFilled(middle + new Vector2(9, -7) * s, 3.5f * s, ImGui.GetColorU32(new Vector4(.80f, .36f, .05f, 1)), 16);
+        return pressed;
+    }
+
+    private static void Symbol(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 middle, bool selected, Vector4? ink)
+    {
+        using var font = ImRaii.PushFont(UiBuilder.IconFont);
+        var text = icon.ToIconString();
+        var size = ImGui.GetFontSize() * .86f;
+        var room = ImGui.CalcTextSize(text) * .86f;
+        var color = ink ?? ImGui.GetStyle().Colors[(int)ImGuiCol.Text] with { W = selected ? 1 : .72f };
+        draw.AddText(ImGui.GetFont(), size, middle - room * .5f, ImGui.GetColorU32(color), text);
     }
 
     // 皮肤没开时用当前样式的颜色，编辑样式时正好能看到这几个颜色的效果。

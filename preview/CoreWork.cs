@@ -84,7 +84,7 @@ internal static unsafe partial class CoreWork
     private static bool down;
     private static int thrown;
     private static IProbe probe = null!;
-    private static HostSkin spare = null!;
+    private static InstallerKit kit = null!;
 
     private static void Frame(Vector2 mouse, bool press = false)
     {
@@ -194,7 +194,7 @@ internal static unsafe partial class CoreWork
         var letters = TitleNames.Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
         fixed (ushort* some = letters) { titleFont = io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); }
         // 搜索框的大字体在游戏里字是全的，这里只放测试会打的字，省得每次都烘焙两万个字
-        var typed = (T("搜索插件、设置或命令") + "已安装全部插件可更新启用禁用本地更新日志方案仓库设置隐藏任务聊天翻译小地图增强背包搜索队伍招募筛选示例战斗统计开发中的插件搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
+        var typed = (T("搜索插件、设置或命令") + "已安装所有集合可以测试中不兼容收藏开发版全部插件可更新启用禁用本地更新日志方案仓库设置隐藏任务聊天翻译小地图增强背包搜索队伍招募筛选示例战斗统计开发中的插件传送副本倒计时宏编辑器幻化预览旧版采集间提醒搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
         fixed (ushort* some = typed) { largeFont = LangCode != "zh" ? Noto(assets, 24, some) : io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); io.Fonts.Build(); }
         var game = new Lumina.GameData(sqpack); if (LangCode != "zh") foreach (var font in new[] { io.Fonts.Fonts[0], largeFont }) Widen(font, game);
         raster = new(io.Fonts); Pages(io.Fonts, raster);
@@ -222,7 +222,7 @@ internal static unsafe partial class CoreWork
 
         var ui = Service<DalamudInterface>.Get(); var installer = ui.pluginWindow; var settings = ui.settingsWindow;
         var options = new Options { Grouped = true }; var hotkey = new SearchHotkey(options, keys.Contains); SearchBox box = null!; OptionsWindow panel = null!; GuideWindow guide = null!; CoreWindows core = null!;
-        var quick = new QuickSearch(options, hotkey, art, () => box.ToggleSearch(), () => guide.IsOpen = true, () => { }); var host = new HostSkin(() => cimgui, art, Large, e => error ??= e); hooks.Host = host.Painter; core = new CoreWindows(art, quick, options, host, () => { }, e => error ??= e);
+        var quick = new QuickSearch(options, hotkey, art, () => box.ToggleSearch(), () => guide.IsOpen = true, () => { }); var host = new HostSkin(() => cimgui, art, Large, e => error ??= e); hooks.Host = host.Painter; kit = new(art, quick, options, host, new(Large), () => { }); core = new CoreWindows(kit, e => error ??= e);
         // 皮肤关着时只用搜索，设置名称也不能是代号
         Service<CallGate>.Provide((CallGate)typeof(CallGate).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)[0].Invoke([])); // 接口走卫月真正的通道
         var lone = new SearchBox(new(), new(Gates), art, () => { }, () => { }, Large, () => { });
@@ -239,7 +239,7 @@ internal static unsafe partial class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { spare = host; Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is null or "freeze") Racing(installer); // 单独一组：真卡死时只结束这一个进程
         if (only is "installer") InstallerScenario(installer, core, options); // 只看安装器，改画法时反复跑

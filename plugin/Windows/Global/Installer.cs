@@ -8,8 +8,8 @@ using Group = Dalamud.Interface.Internal.PluginCategoryManager.GroupKind;
 
 namespace EorzeaUi.Windows;
 
-// 新排版要向卫月的安装器要什么、能让它做什么，都写在这里。国服和国际服的安装器内部已经完全不同，
-// 所以各写一份对接（InstallerGlobal.cs、InstallerCn.cs），排版只认这几个接口，不知道背后是哪一边。
+// 新排版要向卫月的安装器要什么、能让它做什么，都写在这里。排版只认这几个接口，
+// 卫月改了内部结构时只用改对接的那个文件（InstallerGlobal.cs）。国服直接用卫月自己的窗口，不走这里。
 
 // 列表里的一项。已安装的可能同时在仓库里找得到，没安装的只有仓库里那一份。
 internal readonly record struct InstallerRow(LocalPlugin? Local, RemotePluginManifest? Remote, AvailablePluginUpdate? Update, string Repo)
@@ -19,23 +19,25 @@ internal readonly record struct InstallerRow(LocalPlugin? Local, RemotePluginMan
     public bool LoadFailed => Local is { State: PluginState.LoadError or PluginState.DependencyResolutionFailed };
 }
 
-internal readonly record struct PageGroup(Group Kind, string Name, bool Open, int Count, int Updates);
-internal readonly record struct PageCategory(Category Kind, string Name, bool Selected, int Updates, bool Highlighted);
+// 侧栏的一项。Count 空着就不写数量
+internal readonly record struct PageEntry(Group Group, Category Category, string Name, int? Count, bool Selected, bool Highlighted);
 
-// 右侧上方的搜索框怎么放。Disabled 是留着但不能用；Hidden 是那一页自己带了搜索框。
-internal enum SearchBar { Plugins, Log, Disabled, Hidden }
+// 右侧上方的搜索框怎么放
+internal enum SearchBar { Plugins, Log, Hidden }
+
 // IsList 为假时，右侧是卫月自己画的一页，不是插件列表
-internal readonly record struct PageLook(bool IsList, SearchBar Search);
+internal readonly record struct PageLook(bool IsList, SearchBar Search, string Title);
 
-// 左侧的分组和分类
+// 侧栏里有哪些页，以及现在是哪一页
 internal interface IInstallerPages
 {
-    // 逐项给出：点了其中一项以后，后面几项的“是否选中”要按点过之后的算
-    IEnumerable<PageGroup> Groups();
-    IEnumerable<PageCategory> Categories(Group group);
-    // 打开一个分组；它已经打开时回到第一个分类
-    void Go(Group group);
-    void Go(Category category);
+    // “所有插件”和它下面按用途分的几类。没打开时只有第一项
+    IEnumerable<PageEntry> Shelf();
+    // 已经装上的，按状态分
+    IEnumerable<PageEntry> Mine();
+    // 合集、更新日志、开发工具
+    IEnumerable<PageEntry> Manage();
+    void Go(Group group, Category category);
     Group Group { get; }
     Category Category { get; }
     PageLook Look { get; }
@@ -56,19 +58,7 @@ internal interface IInstallerList
     // 正在按“启用状态”排已安装的插件
     bool ByState { get; }
     IEnumerable<LocalPlugin> Installed { get; }
-    IEnumerable<InstallerRow> Rows(bool grouped);
-}
-
-// 按来源仓库分组
-internal interface IInstallerRepos
-{
-    bool Folded(string repo);
-    void Fold(string repo, bool folded);
-    bool HasMenu { get; }
-    void OpenMenu(string repo);
-    // 每帧在列表里画一次；没有打开时什么都不画
-    void DrawMenu();
-    IEnumerable<IGrouping<string, InstallerRow>> Order(IEnumerable<IGrouping<string, InstallerRow>> groups);
+    IEnumerable<InstallerRow> Rows();
 }
 
 // 对一个插件能做的事
@@ -76,42 +66,49 @@ internal interface IPluginActions
 {
     // 正在安装、更新或启停
     bool Busy { get; }
-    // 这个插件所在的仓库清单是最新的，可以据此安装和更新
-    bool Ready(RemotePluginManifest manifest);
+    // 仓库清单是最新的，可以据此安装和更新
+    bool Ready { get; }
     bool Seen(string name);
     void MarkSeen(InstallerRow row);
-    // 右键菜单，紧跟在这一行后面调用
-    void DrawMenu(InstallerRow row);
+    // 右键菜单，紧跟在这一行后面调用。open 为真时直接打开，给“…”按钮用
+    void DrawMenu(InstallerRow row, bool open);
     // 刚才更新的结果：成功、失败，或者没更新过
     bool? Updated(LocalPlugin plugin);
     bool Outdated(RemotePluginManifest manifest);
     bool Incompatible(RemotePluginManifest manifest);
     bool Unusable(RemotePluginManifest manifest) => Outdated(manifest) || Incompatible(manifest);
-    // 已经从别的仓库装了同名插件时，说明是哪个仓库
-    string? InstalledElsewhere(RemotePluginManifest manifest);
+    bool UsesTesting(RemotePluginManifest manifest);
     void Update(AvailablePluginUpdate update);
-    // 开关、打开、设置、合集
-    void DrawControls(LocalPlugin plugin, AvailablePluginUpdate? update);
-    // 接在上一个按钮的右边
-    void DrawDelete(LocalPlugin plugin);
+    // 启用停用的开关，画在 at，宽高见 ToggleSize。能不能点、为什么不能点都由卫月决定
+    Vector2 ToggleSize { get; }
+    void DrawToggle(LocalPlugin plugin, AvailablePluginUpdate? update, Vector2 at);
+    // 垃圾桶，画在 at，大小由卫月定
+    Vector2 DeleteSize { get; }
+    void DrawDelete(LocalPlugin plugin, Vector2 at);
+    bool CanDelete(LocalPlugin plugin);
+    // 打开插件自己的窗口；没有那种窗口时为空
+    Action? Main(LocalPlugin plugin);
+    Action? Settings(LocalPlugin plugin);
+    // 选择放进哪些合集；合集功能没开时为空
+    Action? Collections(LocalPlugin plugin);
     // 启动时加载由用户自己决定，还是由合集决定
     bool OwnStartup(LocalDevPlugin plugin);
     void DrawIssues(LocalDevPlugin plugin);
-    bool CanInstall(RemotePluginManifest manifest);
+    bool CanInstall { get; }
     void Install(RemotePluginManifest manifest);
-    // 能不能给作者发反馈
-    bool AcceptsFeedback(RemotePluginManifest manifest);
     void DrawFeedback(RemotePluginManifest manifest);
 }
 
-// 底部一排按钮
+// 整个安装器的操作
 internal interface IInstallerTools
 {
+    // 有可更新的，或者刚更新完要报告结果
+    bool OffersUpdateAll { get; }
     void DrawUpdateAll();
+    bool Refreshing { get; }
     void Refresh();
-    bool HasDevPlugins { get; }
     void ScanDevPlugins();
-    void Close();
+    IReadOnlyList<string> FailedRepos { get; }
 }
 
 // 等待对话框要写的内容。Count 数不出进度时为空。
@@ -129,18 +126,15 @@ internal interface IInstaller
 {
     IInstallerPages Pages { get; }
     IInstallerList List { get; }
-    IInstallerRepos Repos { get; }
     IPluginActions Actions { get; }
     IInstallerTools Tools { get; }
     IInstallerProgress Progress { get; }
     PluginImageCache Images { get; }
-    // 窗口第一次打开时的大小，也是能缩到的最小；空着就照卫月自己的
-    Vector2? Least { get; }
+    // 插件和仓库都加载好了，列表能用
+    bool Ready { get; }
     // 已经下载好、重启后生效的卫月版本
     string? NewDalamud { get; }
     // 画一帧。卫月在画之前和画的时候各有要做的准备，内容由 content 画。
     void Frame(Action content);
-    // 还在加载时写明进度，返回列表能不能用
-    bool DrawLoading();
     void DrawPopups();
 }

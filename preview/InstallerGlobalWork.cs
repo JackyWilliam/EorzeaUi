@@ -47,7 +47,7 @@ internal static unsafe partial class CoreWork
         Set(plugin, "disposed", true); Idle(8); Shot("可更新-更新中"); Console.WriteLine($"更新中: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}"); Set(plugin, "disposed", false); Idle(4);
         Console.WriteLine($"更新完: 仍是新窗口={Ours()}，写着处理中={Has("处理中")}");
         // 偶发的错误先重试；一直失败才换回原版，关掉再打开就能恢复
-        core.Update(false); var told = 0; var mine = new CoreWindows(art, quick, new Options { Grouped = true }, spare, () => { }, _ => told++); mine.Update(true); Idle(4);
+        core.Update(false); var told = 0; var mine = new CoreWindows(kit, _ => told++); mine.Update(true); Idle(4);
         probe.Break(true); Idle(4); Console.WriteLine($"偶发错误时重试: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}"); probe.Break(false);
         Thread.Sleep(550); Idle(4); mine.Update(true); Console.WriteLine($"重试之后: 仍是新窗口={Ours()}，写着正在刷新={Has("正在刷新……")}，报告 {told} 次");
         probe.Break(true); for (var i = 0; i < 5; i++) { Idle(2); Thread.Sleep(510); } probe.Break(false);
@@ -120,97 +120,302 @@ internal static unsafe partial class CoreWork
     }
 
     // 国服在卫月设置里有分组开关，国际服没有，只有我们自己的
-    private static void Group(Options options, bool on) { if (Compat.DalamudGrouping is null) options.Grouped = on; else Compat.DalamudGrouping = on; }
+    // 画面上有没有分组标题
+    private static bool Headed() => texts.Any(x => x.Text.StartsWith("来自 ") || x.Text == "本机的开发版");
+
+    // 搜索框右端的小叉，在排序下拉框的左边
+    private static Vector2 Cross()
+    {
+        var sort = texts.First(x => x.Text is "名称" or "匹配度" or "搜索匹配度" || x.Text.StartsWith("Sort") || x.Text == PluginInstallerWindow.Locs.SortBy_Alphabetical || x.Text == PluginInstallerWindow.Locs.SortBy_SearchScore);
+        return new(sort.At.X - ImGui.CalcTextSize(sort.Text).X * .5f - 21 - 8 - 14, sort.At.Y);
+    }
+
+    private static void Type(string text)
+    {
+        foreach (var letter in text)
+        {
+            io.AddInputCharacter(letter);
+            Frame(Away);
+        }
+        Idle();
+    }
 
     // 已安装列表的排序、搜索框的小叉、默认不分组
     private static void Listing(PluginInstallerWindow installer, CoreWindows core, Options options)
     {
-        var config = Service<DalamudConfiguration>.Get(); probe.Show(Page.Installed);
-        // 新装的人：卫月的开关是开的，本插件还没记过
-        Compat.DalamudGrouping = true; options.Grouped = new Options().Grouped; options.DalamudGrouped = null; Idle(6);
-        bool Headed() => texts.Any(x => x.Text.StartsWith("来自 ") || x.Text == "本机的开发版");
-        Console.WriteLine($"新装时有分组标题={Headed()}（应为 False），卫月的开关没被改={Compat.DalamudGrouping is not false}");
-        Tap("筛选"); Shot("列表-筛选默认"); Click(900, 700);
-        Group(options, false); Idle(); Group(options, true); Idle(); Console.WriteLine($"在卫月设置里重新选分组后={Headed()}（应为 True）");
-        Group(options, false); Idle(); Console.WriteLine($"再改回不分组后={Headed()}（应为 False）");
+        var config = Service<DalamudConfiguration>.Get();
+        probe.Show(Page.Installed);
+        options.Grouped = new Options().Grouped;
+        Idle(6);
+        Console.WriteLine($"新装时有分组标题={Headed()}（应为 False）");
+        Shot("列表-不分组");
 
         // 重现真实的先后：插件还没启动完，卫月就排好了序，之后才变成已启动，而且不再通知
-        var restore = probe.Remember(); probe.SortByState();
-        var names = probe.Installed.Select(x => x.Manifest.Name).ToList(); var late = probe.Installed.First(x => x.State == PluginState.Unloaded); var name = late.Manifest.Name;
-        string Shown() => string.Join(" ", texts.Where(x => names.Contains(x.Text) && x.At.X < 640).OrderBy(x => x.At.Y).Select(x => x.Text));
-        probe.Resort(); Idle(6); Console.WriteLine($"启动前: {Shown()}");
-        var wanted = Probe.Wanted(Service<ProfileManager>.Get()).First(x => x.InternalName == late.InternalName); wanted.IsEnabled = true; probe.Tell();
+        var restore = probe.Remember();
+        probe.SortByState();
+        var names = probe.Installed.Select(x => x.Manifest.Name).ToList();
+        var late = probe.Installed.First(x => x.State == PluginState.Unloaded);
+        var name = late.Manifest.Name;
+        string Shown() => string.Join(" ", texts.Where(x => names.Contains(x.Text)).OrderBy(x => x.At.Y).Select(x => x.Text));
+        probe.Resort();
+        Idle(6);
+        Console.WriteLine($"启动前: {Shown()}");
+        var wanted = Probe.Wanted(Service<ProfileManager>.Get()).First(x => x.InternalName == late.InternalName);
+        wanted.IsEnabled = true;
+        probe.Tell();
         // 启用的过程中先不动，做完才换位置
-        probe.Start(Job.Update); Turn(late, PluginState.Loaded); Idle(6); Console.WriteLine($"启用还没做完时: {Shown()}");
-        core.Update(false); Idle(2); core.Update(true); Idle(6); Console.WriteLine($"还没做完就第一次显示: {Shown()}");
-        probe.Rest(); Idle(6); Console.WriteLine($"“{name}”启动后: {Shown()}"); Shot("列表-启用状态");
-        Console.WriteLine($"卫月自己的列表里它排第 {probe.Installed.ToList().IndexOf(late) + 1}，共 {names.Count} 个；已启动 {probe.Installed.Count(x => x.IsLoaded)} 个");
-        config.PinnedPluginInternalName.Add(late.InternalName); probe.Tell(); Idle(3); Console.WriteLine($"置顶后第一个是它={Shown().StartsWith(name)}"); config.PinnedPluginInternalName.Clear();
-        Turn(late, PluginState.Unloaded); wanted.IsEnabled = false; probe.Tell(); Idle(6); Console.WriteLine($"停用后: {Shown()}"); restore(); probe.Resort(); Idle();
+        probe.Start(Job.Update);
+        Turn(late, PluginState.Loaded);
+        Idle(6);
+        Console.WriteLine($"启用还没做完时: {Shown()}");
+        core.Update(false);
+        Idle(2);
+        core.Update(true);
+        Idle(6);
+        Console.WriteLine($"还没做完就第一次显示: {Shown()}");
+        probe.Rest();
+        Idle(6);
+        Console.WriteLine($"“{name}”启动后: {Shown()}");
+        config.PinnedPluginInternalName.Add(late.InternalName);
+        probe.Tell();
+        Idle(3);
+        Console.WriteLine($"置顶后第一个是它={Shown().StartsWith(name)}（应为 True）");
+        config.PinnedPluginInternalName.Clear();
+        Turn(late, PluginState.Unloaded);
+        wanted.IsEnabled = false;
+        probe.Tell();
+        Idle(6);
+        Console.WriteLine($"停用后: {Shown()}");
+        restore();
+        probe.Resort();
+        Idle();
 
-        Vector2 cross = new(937, 71);
-        Click(500, 71); foreach (var letter in "战斗") { io.AddInputCharacter(letter); Frame(Away); } Idle(); Console.WriteLine($"打字后搜索=“{probe.Search}”"); Shot("搜索-有叉");
-        for (var i = 0; i < 6; i++) Frame(cross); Shot("搜索-指着叉"); Click(cross.X, cross.Y); Console.WriteLine($"点叉后搜索=“{probe.Search}”（应为空）"); Shot("搜索-清空后");
-        io.AddInputCharacter('图'); Idle(); Console.WriteLine($"不点输入框接着打字=“{probe.Search}”（应为 图）");
+        // 搜索框和小叉
+        var cross = Cross();
+        Click(cross.X - 200, cross.Y);
+        Type("战斗");
+        Console.WriteLine($"打字后搜索=“{probe.Search}”");
+        Shot("搜索-有叉");
+        Click(cross.X, cross.Y);
+        Console.WriteLine($"点叉后搜索=“{probe.Search}”（应为空）");
+        Type("图");
+        Console.WriteLine($"不点输入框接着打字=“{probe.Search}”（应为 图）");
         // 正在输入时 ImGui 用的是自己的缓冲，要先离开输入框，换进去的长文字才算数
-        Click(900, 700); probe.Search = string.Concat(Enumerable.Repeat("名字很长的插件", 12)); Idle(); Shot("搜索-很长"); Click(500, 71); Shot("搜索-很长-输入中"); Console.WriteLine($"长文字还在={probe.Search.Length}（应为 84）"); Click(cross.X, cross.Y); Console.WriteLine($"很长时点叉后=“{probe.Search}”（应为空）");
-        Click(900, 700); Click(cross.X, cross.Y); io.AddInputCharacter('a'); Idle(); Console.WriteLine($"没有字时点右端仍能打字=“{probe.Search}”（应为 a）"); installer.ClearSearch(); Click(900, 700);
-        options.Grouped = true; Compat.DalamudGrouping = true; options.DalamudGrouped = Compat.DalamudGrouping; Idle();
+        Press(ImGuiKey.Escape);
+        Click(20 + 1140 - 60, 760);
+        probe.Search = string.Concat(Enumerable.Repeat("名字很长的插件", 12));
+        Idle();
+        Shot("搜索-很长");
+        Click(cross.X, cross.Y);
+        Console.WriteLine($"很长时点叉后=“{probe.Search}”（应为空）");
+        installer.ClearSearch();
+        Click(20 + 1140 - 60, 760);
     }
 
     private static void InstallerScenario(PluginInstallerWindow installer, CoreWindows core, Options options)
     {
-        foreach (var (page, name) in new[] { (Page.Installed, "已安装"), (Page.Updatable, "可更新"), (Page.Favorites, "收藏为空"), (Page.Collections, "合集"), (Page.Changelog, "更新日志"), (Page.Available, "所有插件") })
+        void Fit(float width, float height)
         {
-            probe.Show(page); Idle(6);
-            if (page == Page.Changelog) { SpinWait.SpinUntil(() => probe.ChangelogsLoaded, 3000); Idle(2); }
+            (installer.Position, installer.Size, installer.SizeCondition) = (new(20, 20), new(width, height), ImGuiCond.Always);
+            Idle(8);
+        }
+        void Open(Page page)
+        {
+            probe.Show(page);
+            Idle(16);
+        }
+
+        options.Grouped = true;
+        Fit(1140, 760);
+        foreach (var (page, name) in new[] { (Page.Installed, "已安装"), (Page.Updatable, "可更新"), (Page.Favorites, "收藏为空"), (Page.Collections, "合集"), (Page.Changelog, "更新日志"), (Page.Available, "所有插件"), (Page.Dev, "开发版插件") })
+        {
+            Open(page);
+            if (page == Page.Changelog)
+            {
+                SpinWait.SpinUntil(() => probe.ChangelogsLoaded, 3000);
+                Idle(2);
+            }
             Shot("安装器-" + name);
         }
-        foreach (var (name, enter, leave) in probe.Extra) { enter(); Idle(8); Shot("安装器-" + name); if (leave is null) continue; Tap(leave); Idle(4); Console.WriteLine($"关掉“{name}”后按钮还在={Has(leave)}"); }
 
-        probe.Show(Page.Installed); Idle(6);
-        Tap("示例战斗统计"); Idle(4); Shot("复制-命令"); var command = texts.Select(x => x.Text).First(x => x.StartsWith("/sample"));
-        ImGui.SetClipboardText(""); Tap(command); Console.WriteLine($"点命令按钮 {command}: 剪贴板=“{ImGui.GetClipboardText()}”，显示已复制={Has("已复制")}"); Shot("复制-点过"); Thread.Sleep(1600); Idle(); Console.WriteLine("之后变回命令=" + (Has(command) && !Has("已复制")));
+        // 点一行打开详情，再点一次收起；换页也收起
+        Open(Page.Installed);
+        Console.WriteLine($"没点之前有详情={Has("概览")}（应为 False）");
+        Tap("示例战斗统计");
+        Idle(12);
+        Console.WriteLine($"点一行后有详情={Has("概览")}（应为 True）");
+        foreach (var tab in new[] { "概览", "命令", "信息" })
+        {
+            Tap(tab, -1);
+            Idle(4);
+            Shot("详情-" + tab);
+        }
+        Tap("示例战斗统计");
+        Idle(12);
+        Console.WriteLine($"再点一次后有详情={Has("概览")}（应为 False）");
+        Tap("示例战斗统计");
+        Idle(12);
+        Tap("更新日志");
+        Idle(12);
+        Open(Page.Installed);
+        Console.WriteLine($"换页再回来后有详情={Has("概览")}（应为 False）");
+        Copying();
+        Tap("背包搜索");
+        Idle(12);
+        Shot("详情-可更新");
+        Tap("聊天翻译");
+        Idle(12);
+        Shot("详情-加载失败");
+        Open(Page.Dev);
+        Tap("开发中的插件");
+        Idle(12);
+        Tap("设置", -1);
+        Idle(4);
+        Shot("详情-开发版");
+        Open(Page.Available);
+        probe.Search = "招募";
+        Idle();
+        Tap("队伍招募筛选");
+        Idle(12);
+        Shot("详情-未安装");
+        installer.ClearSearch();
+
+        // 行内的按钮：开关只露出开关，别的按钮点不到
+        Open(Page.Installed);
+        Inline();
+
+        // 悬停、右键菜单、分组、筛选、搜索
+        var row = TextAt("宏编辑器");
+        for (var i = 0; i < 12; i++) Frame(row);
+        Shot("悬停-插件");
+        Right(row.X, row.Y);
+        Shot("操作-右键菜单");
+        Click(1100, 770);
+        var group = TextAt("来自 plugins.example.com");
+        for (var i = 0; i < 12; i++) Frame(group);
+        Shot("悬停-分组标题");
+        Idle();
+        var before = string.Join("|", texts.Select(x => x.Text));
+        Tap("来自 plugins.example.com");
+        Console.WriteLine($"点标题后收起={!Has("聊天翻译")}（应为 True）");
+        Tap("来自 plugins.example.com");
+        Console.WriteLine($"再点后展开={before == string.Join("|", texts.Select(x => x.Text))}（应为 True）");
+        var tools = Cross();
+        Click(1140 + 20 - 12 - 14, tools.Y);
+        Console.WriteLine($"点分组按钮后有分组标题={Headed()}，设置={options.Grouped}（都应为 False）");
+        Click(1140 + 20 - 12 - 14, tools.Y);
+        Console.WriteLine($"再点后有分组标题={Headed()}，设置={options.Grouped}（都应为 True）");
+        Click(1140 + 20 - 12 - 14 - 36, tools.Y);
+        Shot("操作-筛选");
+        Click(1100, 770);
+        probe.Search = "没有这个";
+        Idle();
+        Shot("操作-搜索无结果");
+        installer.ClearSearch();
+        Idle();
+
+        // 边栏收起、紧凑、窗口很小、字很大
+        Tap("收起侧栏");
+        Idle(30);
+        Shot("边栏-收起");
+        Console.WriteLine($"点收起后只剩图标={!Has("我的插件")}，设置={options.SideOpen}（应为 True，False）");
+        Click(40, 66);
+        Idle(30);
+        Console.WriteLine($"再点后展开={Has("我的插件")}（应为 True）");
+        Tap("切换至紧凑视图");
+        Idle(4);
+        Shot("列表-紧凑");
+        Tap("切换至宽松视图");
+        Fit(830, 570);
+        Shot("边界-最小窗口");
+        Tap("示例战斗统计");
+        Idle(40);
+        Shot("边界-最小窗口详情");
+        Console.WriteLine($"小窗口里有详情={Has("概览")}（应为 True）");
+        io.FontGlobalScale = 1.5f;
+        Fit(780, 520);
+        Idle(20);
+        Shot("边界-字号150%");
+        io.FontGlobalScale = 1;
+        // 卫月不让窗口缩到这么小，字体单独调大时才会这么挤
+        var limits = installer.SizeConstraints;
+        installer.SizeConstraints = null;
+        Fit(600, 560);
+        Idle(30);
+        Shot("边界-放不下两栏");
+        Tap("返回列表");
+        Idle(20);
+        Console.WriteLine($"点返回列表后看到列表={Has("宏编辑器")}，没有详情={!Has("概览")}（都应为 True）");
+        installer.SizeConstraints = limits;
+        Fit(1140, 760);
+        Listing(installer, core, options);
+        options.Grouped = true;
+
+        var plugins = Service<PluginManager>.Get();
+        Set(plugins, "PluginsReady", false);
+        Idle();
+        Shot("状态-加载中");
+        Set(plugins, "PluginsReady", true);
+        Set(plugins, "SafeMode", true);
+        Open(Page.Available);
+        Shot("状态-安全模式");
+        Set(plugins, "SafeMode", false);
+        var stuck = plugins.Repos[1];
+        Set(stuck, "State", PluginRepositoryState.Fail);
+        Idle();
+        Shot("状态-仓库失败");
+        Set(stuck, "State", PluginRepositoryState.Success);
+        Open(Page.Installed);
+    }
+
+    // 详情里“命令”那一页：每条命令都有自己的复制按钮
+    private static void Copying()
+    {
+        Tap("示例战斗统计");
+        Idle(12);
+        Tap("命令");
+        Idle(4);
+        var command = texts.Select(x => x.Text).First(x => x.StartsWith("/sample"));
+        ImGui.SetClipboardText("");
+        Tap(command);
+        Console.WriteLine($"点命令按钮 {command}: 剪贴板=“{ImGui.GetClipboardText()}”，显示已复制={Has("已复制")}");
+        Thread.Sleep(1600);
+        Idle();
+        Console.WriteLine($"之后变回命令={Has(command) && !Has("已复制")}（应为 True）");
         // 说明里每条带后缀的命令都要有自己的按钮，点了复制的是那一条
         foreach (var tail in new[] { " auto", " debug" })
         {
-            var use = texts.Select(x => x.Text).FirstOrDefault(x => x.StartsWith("/wrath") && x.EndsWith(tail)); if (use is null) { Console.WriteLine("后缀命令没有按钮:" + tail); continue; }
-            ImGui.SetClipboardText(""); Tap(use); Console.WriteLine($"点后缀命令 {use}: 剪贴板=“{ImGui.GetClipboardText()}”"); Thread.Sleep(1600); Idle();
+            var use = texts.Select(x => x.Text).FirstOrDefault(x => x.StartsWith("/wrath") && x.EndsWith(tail));
+            if (use is null)
+            {
+                Console.WriteLine("后缀命令没有按钮:" + tail);
+                continue;
+            }
+            ImGui.SetClipboardText("");
+            Tap(use);
+            Console.WriteLine($"点后缀命令 {use}: 剪贴板=“{ImGui.GetClipboardText()}”");
+            Thread.Sleep(1600);
+            Idle();
         }
-        var cut = texts.Select(x => x.Text).FirstOrDefault(x => x.StartsWith("/wrath") && x.EndsWith("…")); Console.WriteLine("太长的命令按钮上显示: " + (cut ?? "没有截短"));
-        // 说明变长以后，下面几个按钮要滚下去才点得到
-        var spot = TextAt("命令"); for (var i = 0; i < 40; i++) { ImGui.GetIO().AddMouseWheelEvent(0, -1); Frame(spot); } Idle(4); Shot("复制-滚到底");
-        if (cut is not null) { ImGui.SetClipboardText(""); Tap(cut); Console.WriteLine("太长的命令复制到: " + ImGui.GetClipboardText()); }
-        Tap("复制来源"); Console.WriteLine("复制来源: " + ImGui.GetClipboardText()); probe.Show(Page.Available); Idle(6);
+        Tap("信息");
+        Idle(4);
+        Tap("Sample0");
+        Console.WriteLine($"点内部名: 剪贴板=“{ImGui.GetClipboardText()}”");
+        Tap("示例战斗统计");
+        Idle(12);
+    }
 
-        // 用鼠标真实点击：选中未安装的插件、右键菜单、折叠仓库、筛选、搜索。
-        var config = Service<DalamudConfiguration>.Get();
-        Click(420, 300); Shot("操作-点选未安装插件");
-        Right(420, 300); Shot("操作-右键菜单"); Click(900, 700);
-        foreach (var url in new[]
-        {
-            "https://raw.githubusercontent.com/AtmoOmen/DalamudPlugins/main/pluginmaster.json", "https://gh.atmoomen.top/raw.githubusercontent.com/AtmoOmen/DalamudPlugins/main/pluginmaster.json",
-            "https://gh.atmoomen.top/raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json", "https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json",
-            "https://gitee.com/chainya/almond-plugins-cn/raw/master/pluginmaster.json", "https://puni.sh/api/repository/erdelf", "https://love.puni.sh/ment.json", "https://raw.githubusercontent.com/only", "不是网址",
-        }) Console.WriteLine($"仓库名: {EorzeaUi.Windows.RepoNames.Of(url)}  <- {url}");
-        const string group1 = "来自 plugins.example.com"; var pin = TextAt(group1); string All() => string.Join("|", texts.Select(x => x.Text)); var open = All();
-        Tap(group1); Shot("操作-折叠仓库"); Console.WriteLine($"点标题后收起={!Has("聊天翻译")}"); Tap(group1); Console.WriteLine($"再点后展开={open == All()}"); // 展开的内容可能在屏幕外，所以和收起之前整个画面的文字比
-        for (var i = 0; i < 20; i++) Frame(pin); Shot("悬停-分组标题"); var item = TextAt("传送收藏"); for (var i = 0; i < 20; i++) Frame(item); Shot("悬停-插件"); var picked = TextAt(FirstPicked); for (var i = 0; i < 20; i++) Frame(picked); Shot("悬停-选中的插件");
-        Click(1026, 71); for (var i = 0; i < 20; i++) Frame(new(1010, 130)); Shot("悬停-下拉"); Click(900, 700);
-        Tap("筛选"); Shot("操作-筛选"); Tap("按来源仓库分组"); Click(900, 700); Shot("操作-关掉分组"); Console.WriteLine($"关掉后还有分组标题={Has(group1)}，设置={Compat.DalamudGrouping ?? options.Grouped}");
-        Tap("筛选"); Tap("按来源仓库分组"); Click(900, 700); Console.WriteLine($"重新打开后有分组标题={Has(group1)}，设置={Compat.DalamudGrouping ?? options.Grouped}");
-        var hidden = probe.Unsupported; probe.Unsupported = true; probe.Search = "插件"; Idle(); Shot("操作-搜索旧版插件");
-        probe.Search = "没有这个"; Idle(); Shot("操作-搜索无结果"); installer.ClearSearch(); probe.Unsupported = hidden;
-        Click(100, 111); Console.WriteLine("点击侧栏后的分组: " + probe.Opened);
-        Group(options, false); Idle(); Shot("操作-不按仓库分组"); Group(options, true);
-        Listing(installer, core, options);
-        installer.Size = new(830, 570); Idle(); Shot("边界-最小窗口");
-        installer.Size = new(760, 500); io.FontGlobalScale = 1.5f; Idle(6); Shot("边界-字号150%"); io.FontGlobalScale = 1; installer.Size = new(1140, 760); Idle();
-        probe.Show(Page.Dev); Idle(6); Shot("安装器-开发版插件"); probe.Show(Page.Installed); Idle();
-        var plugins = Service<PluginManager>.Get();
-        Set(plugins, "PluginsReady", false); Idle(); Shot("状态-加载中"); Set(plugins, "PluginsReady", true);
-        Set(plugins, "SafeMode", true); probe.Tell(); probe.Show(Page.Available); Idle(); Shot("状态-安全模式"); Set(plugins, "SafeMode", false); probe.Tell();
-        var stuck = plugins.Repos[1]; Set(stuck, "State", PluginRepositoryState.Fail); probe.Tell(); Idle(); Shot("状态-仓库失败"); Set(stuck, "State", PluginRepositoryState.Success); probe.Tell();
+    // 列表里每一行的按钮。开关借用卫月画一整排按钮的方法，只露出第一个，所以要确认旁边没有漏出来的
+    private static void Inline()
+    {
+        var row = TextAt("宏编辑器");
+        var right = 20 + 1140 - 12 - 10;
+        var toggle = new Vector2(right - 22, row.Y + 10);
+        for (var i = 0; i < 8; i++) Frame(toggle);
+        Shot("行内-指着开关");
+        // 开关左边紧挨着设置，再左边是打开；这一行除了它们不应该再有别的图标
+        var icons = texts.Where(x => Math.Abs(x.At.Y - toggle.Y) < 16 && x.At.X > row.X + 200 && x.Text.Length == 1 && x.Text[0] is >= '\ue000' and <= '\uf8ff').Select(x => ((int)x.Text[0]).ToString("x")).Distinct();
+        Console.WriteLine($"这一行右边的图标: {string.Join(" ", icons)}（应当只有 f013 设置和 f08e 打开）");
     }
 
     private static void InstallerWords(PluginInstallerWindow installer)

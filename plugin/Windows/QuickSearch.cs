@@ -33,13 +33,18 @@ internal sealed class QuickSearch(Options options, SearchHotkey hotkey, GameArt 
         ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), size, new(MathF.Round(max.X - text.X - 11 * s), MathF.Round((min.Y + max.Y - text.Y) * .5f)), ImGui.GetColorU32(ink), keys);
     }
 
+    public void Open() => open();
+
+    // 现在用的快捷键；没开时为空
+    public string? Shortcut => options.Search ? SearchHotkey.Name(options.Key, options.Modifiers) : null;
+
     // 标题栏右上角的放大镜。窗口里的内容不归我们排的时候，入口放在这里
     public TitleBarButton TitleButton() => new()
     {
         Icon = FontAwesomeIcon.Search,
         IconOffset = new(2, 1),
         Click = _ => open(),
-        ShowTooltip = () => ImGui.SetTooltip(T("快捷搜索") + (options.Search ? "  " + SearchHotkey.Name(options.Key, options.Modifiers) : "")),
+        ShowTooltip = () => ImGui.SetTooltip(T("快捷搜索") + (Shortcut is { } keys ? "  " + keys : "")),
     };
 
     // 卫月设置里的“快捷搜索”页

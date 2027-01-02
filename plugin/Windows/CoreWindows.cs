@@ -2,12 +2,11 @@ using System.Numerics;
 using Dalamud;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Windowing;
-using EorzeaUi.Hosted;
 
 namespace EorzeaUi.Windows;
 
 // 把卫月自带的窗口换成新排版，随时可以换回。
-internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options options, HostSkin host, Action save, Action<Exception> report)
+internal sealed class CoreWindows(InstallerKit kit, Action<Exception> report)
 {
     private WindowSystem? system;
     private SettingsView? settings;
@@ -47,25 +46,25 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
 
     private void ReplaceInstaller(DalamudInterface ui)
     {
-        var (draw, least, restore) = Compat.Installer(ui.pluginWindow, art, quick, options, host, save);
-        Swap(ui.pluginWindow, draw, least: least, restore: restore);
+        var (draw, restore) = Compat.Installer(ui.pluginWindow, kit);
+        Swap(ui.pluginWindow, draw, restore: restore);
     }
 
     private void ReplaceSettings(DalamudInterface ui)
     {
-        var view = new SettingsView(ui.settingsWindow, new(art), quick);
-        Swap(ui.settingsWindow, view.Draw, quick.StopRecording, busy: () => quick.KeepOpen, restore: () => settings = null);
+        var view = new SettingsView(ui.settingsWindow, new(kit.Art), kit.Quick);
+        Swap(ui.settingsWindow, view.Draw, kit.Quick.StopRecording, busy: () => kit.Quick.KeepOpen, restore: () => settings = null);
         settings = view;
     }
 
     private void ReplaceConsole(DalamudInterface ui) => Swap(ui.consoleWindow, new ConsoleView(ui.consoleWindow).Draw);
-    private void ReplaceTitleMenu(DalamudInterface ui) => Swap(ui.titleScreenMenuWindow, new TitleMenuView(ui.titleScreenMenuWindow, art).Draw);
-    private void ReplaceData(DalamudInterface ui) => Swap(ui.dataWindow, new DataView(ui.dataWindow, new(art)).Draw, restore: Enlarge(ui.dataWindow));
+    private void ReplaceTitleMenu(DalamudInterface ui) => Swap(ui.titleScreenMenuWindow, new TitleMenuView(ui.titleScreenMenuWindow, kit.Art).Draw);
+    private void ReplaceData(DalamudInterface ui) => Swap(ui.dataWindow, new DataView(ui.dataWindow, new(kit.Art)).Draw, restore: Enlarge(ui.dataWindow));
     private void ReplaceStats(DalamudInterface ui) => Swap(ui.pluginStatWindow, new StatView(ui.pluginStatWindow).Draw, title: () => T("插件性能"));
 
     private void ReplaceStyleEditor(DalamudInterface ui)
     {
-        var editor = new StyleEditorView(ui.styleEditorWindow, new(art));
+        var editor = new StyleEditorView(ui.styleEditorWindow, new(kit.Art));
         Swap(ui.styleEditorWindow, editor.Draw, editor.Closing);
     }
 
@@ -90,9 +89,9 @@ internal sealed class CoreWindows(GameArt art, QuickSearch quick, Options option
         return () => { window.Size = size; window.SizeConstraints = limits; };
     }
 
-    private void Swap(IWindow original, Action draw, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null, Vector2? least = null, Action? restore = null)
+    private void Swap(IWindow original, Action draw, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null, Action? restore = null)
     {
-        var relay = new RelayWindow(original, draw, exception => Fail(original, exception), closing, title, busy, least);
+        var relay = new RelayWindow(original, draw, exception => Fail(original, exception), closing, title, busy);
         Exchange(original, relay);
         swapped.Add(new(original, relay, restore));
     }

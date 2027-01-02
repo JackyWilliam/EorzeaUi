@@ -20,10 +20,11 @@ public sealed class Options : IPluginConfiguration
     public List<string> Recent { get; set; } = [];
     // 看过快捷搜索的使用说明，之后不再自动弹出
     public bool GuideSeen { get; set; }
-    // 插件安装器是否按来源仓库分组。国服卫月自己的开关默认是开的，存下来也分不清是默认值还是用户选的，所以这里单独记，默认不分组
+    // 国际服安装器是否按来源仓库分组，默认不分组。国服的由卫月自己记
     public bool Grouped { get; set; }
-    // 上次看到的卫月开关。它变了，说明用户刚在卫月设置里选过，这边跟着变；空表示还没看过
-    public bool? DalamudGrouped { get; set; }
+    // 国际服安装器的边栏是展开还是只留图标，列表是宽松还是紧凑。国服的这两项由卫月自己记
+    public bool SideOpen { get; set; } = true;
+    public bool Compact { get; set; }
 
     // 不用卫月的 GetPluginConfig：它会先把这份程序里的类型全部检查一遍，卫月更新后只要有一个窗口用到的内部类型没了，
     // 就会在这里报错，整个插件都加载不了。读法和它相同，存仍交给卫月。

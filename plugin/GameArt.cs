@@ -455,6 +455,13 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     public void Line(ImDrawListPtr draw, float left, float right, float y)
         => Three(draw, "WindowA_Line", default, new(32, 4), new(left, MathF.Round(y)), new(right, MathF.Round(y) + 4 * Scale), 12, 12, White);
 
+    // 同一个窗口里反复出现的细分隔。游戏的分隔线自带刻痕，一屏放上五六条就太花
+    public static void Rule(ImDrawListPtr draw, float left, float right, float y)
+    {
+        y = MathF.Round(y);
+        draw.AddRectFilled(new(left, y), new(right, y + MathF.Max(1, MathF.Round(Scale))), U32(ImGui.GetStyle().Colors[(int)ImGuiCol.Text] with { W = .13f }));
+    }
+
     // 施法条：暗槽、橙色填充、青铜外框三层，同一张图里每行 20 高、内容上下对齐。
     // from 大于 0 时只亮中间一截，用来表示“正在进行但不知道还要多久”。
     public void Gauge(ImDrawListPtr draw, Vector2 min, Vector2 max, float fraction, float from = 0)

@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
+using Dalamud.Interface;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Internal.Windows;
 using Dalamud.Interface.Internal.Windows.PluginInstaller;
@@ -11,6 +12,7 @@ using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
+using Serilog;
 using Category = Dalamud.Interface.Internal.PluginCategoryManager.CategoryKind;
 using Condition = Dalamud.Interface.Internal.PluginCategoryManager.CategoryInfo.AppearCondition;
 using Group = Dalamud.Interface.Internal.PluginCategoryManager.GroupKind;
@@ -27,12 +29,10 @@ internal sealed class GlobalInstaller(PluginInstallerWindow window) : IInstaller
 {
     public IInstallerPages Pages { get; } = new GlobalPages(window);
     public IInstallerList List { get; } = new GlobalList(window);
-    public IInstallerRepos Repos { get; } = new GlobalRepos();
     public IPluginActions Actions { get; } = new GlobalActions(window);
     public IInstallerTools Tools { get; } = new GlobalTools(window);
     public IInstallerProgress Progress { get; } = new GlobalProgress(window);
     public PluginImageCache Images => window.imageCache;
-    public Vector2? Least => null;
     public string? NewDalamud => window.staleDalamudNewVersion;
 
     public void Frame(Action content)
@@ -41,7 +41,7 @@ internal sealed class GlobalInstaller(PluginInstallerWindow window) : IInstaller
         content();
     }
 
-    public bool DrawLoading() => window.DrawPluginListLoading();
+    public bool Ready => Service<PluginManager>.Get() is { PluginsReady: true, ReposReady: true };
 
     public void DrawPopups()
     {
@@ -57,34 +57,81 @@ internal sealed class GlobalPages(PluginInstallerWindow window) : IInstallerPage
     public Group Group => Core.CurrentGroupKind;
     public Category Category => Core.CurrentCategoryKind;
     public bool Valid => Core.IsSelectionValid;
-    public PageLook Look => Collections ? new(false, SearchBar.Disabled) : Group == Group.Changelog ? new(false, SearchBar.Log) : new(Category != Category.IconTester, SearchBar.Plugins);
 
-    public IEnumerable<PageGroup> Groups()
+    public PageLook Look
     {
-        foreach (var group in Core.GroupList)
+        get
         {
-            if (group.GroupKind == Group.DevTools && !window.hasDevPlugins) continue;
-            var count = group.GroupKind switch { Group.Installed => window.pluginListInstalled.Count, Group.Available => window.pluginListAvailable.Count, _ => 0 };
-            yield return new(group.GroupKind, group.Name, group.GroupKind == Group, count, group.GroupKind == Group.Installed ? window.pluginListUpdatable.Count : 0);
+            var title = Name(Group, Category);
+            if (Collections) return new(false, SearchBar.Hidden, title);
+            if (Group == Group.Changelog) return new(false, SearchBar.Log, title);
+            return Category == Category.IconTester ? new(false, SearchBar.Hidden, title) : new(true, SearchBar.Plugins, title);
         }
     }
 
-    public IEnumerable<PageCategory> Categories(Group kind)
+    public IEnumerable<PageEntry> Shelf()
     {
-        // 更新插件时，后台线程会直接重排“所有插件”的分类，不管这边是不是正在画，所以先复制一份
-        foreach (var category in Find(kind).Categories.ToArray())
+        yield return Entry(Group.Available, Category.All, window.pluginListAvailable.Count);
+        if (Group != Group.Available) yield break;
+        foreach (var category in Usable(Group.Available).Where(x => x != Category.All)) yield return Entry(Group.Available, category, null);
+    }
+
+    public IEnumerable<PageEntry> Mine()
+    {
+        foreach (var category in Usable(Group.Installed).Where(x => x != Category.PluginProfiles))
         {
-            var info = Core.CategoryList.First(x => x.CategoryKind == category);
-            if (info.Condition == Condition.DoPluginTest && !Service<DalamudConfiguration>.Get().DoPluginTest || info.Condition == Condition.AnyHiddenPlugins && !window.hasHiddenPlugins) continue;
-            // 国际服只有少数几种语言翻译了“收藏”这一项
-            yield return new(category, category == Category.FavoritePlugins ? T("收藏") : info.Name, Category == category, category == Category.UpdateablePlugins ? window.pluginListUpdatable.Count : 0, Core.IsCategoryHighlighted(category));
+            int? count = category switch
+            {
+                Category.All => window.pluginListInstalled.Count,
+                Category.UpdateablePlugins => window.pluginListUpdatable.Count,
+                _ => null,
+            };
+            yield return Entry(Group.Installed, category, count);
         }
     }
+
+    public IEnumerable<PageEntry> Manage()
+    {
+        yield return Entry(Group.Installed, Category.PluginProfiles, null);
+        yield return Entry(Group.Changelog, Category.All, null);
+        // 正在看更新日志时，再分成卫月的和插件的
+        if (Group == Group.Changelog) foreach (var category in Usable(Group.Changelog).Where(x => x != Category.All)) yield return Entry(Group.Changelog, category, null);
+        if (!window.hasDevPlugins) yield break;
+        foreach (var category in Usable(Group.DevTools)) yield return Entry(Group.DevTools, category, null);
+    }
+
+    private PageEntry Entry(Group group, Category category, int? count)
+        => new(group, category, Name(group, category), count, Group == group && Category == category, Core.IsCategoryHighlighted(category));
+
+    // 更新插件时，后台线程会直接重排“所有插件”的分类，不管这边是不是正在画，所以先复制一份
+    private IEnumerable<Category> Usable(Group group)
+    {
+        foreach (var category in Find(group).Categories.ToArray())
+        {
+            var condition = Info(category).Condition;
+            if (condition == Condition.DoPluginTest && !Service<DalamudConfiguration>.Get().DoPluginTest) continue;
+            if (condition == Condition.AnyHiddenPlugins && !window.hasHiddenPlugins) continue;
+            yield return category;
+        }
+    }
+
+    // 每组的第一类在卫月里都叫“全部”，单独列出来看不出是什么的全部，改用那一组的名字
+    private string Name(Group group, Category category)
+    {
+        if (category == Category.All) return Find(group).Name;
+        // 国际服只有少数几种语言翻译了“收藏”这一项
+        return category == Category.FavoritePlugins ? T("收藏") : Info(category).Name;
+    }
+
+    private PluginCategoryManager.CategoryInfo Info(Category category) => Core.CategoryList.First(x => x.CategoryKind == category);
 
     private PluginCategoryManager.GroupInfo Find(Group kind) => Core.GroupList.First(x => x.GroupKind == kind);
 
-    public void Go(Group group) { if (group == Group) Core.CurrentCategoryKind = Find(group).Categories[0]; else Core.CurrentGroupKind = group; }
-    public void Go(Category category) => Core.CurrentCategoryKind = category;
+    public void Go(Group group, Category category)
+    {
+        Core.CurrentGroupKind = group;
+        Core.CurrentCategoryKind = category;
+    }
 
     public bool TakeChange()
     {
@@ -160,7 +207,7 @@ internal sealed class GlobalList(PluginInstallerWindow window) : IInstallerList
     public bool ByState => window.sortKind == Sort.EnabledDisabled && window.categoryManager.CurrentGroupKind != Group.Available;
     public IEnumerable<LocalPlugin> Installed => window.pluginListInstalled;
 
-    public IEnumerable<InstallerRow> Rows(bool grouped)
+    public IEnumerable<InstallerRow> Rows()
     {
         if (window.categoryManager.CurrentGroupKind != Group.Available) return InstalledRows();
         return window.GatherProxies().Select(x => new InstallerRow(x.LocalPlugin, x.RemoteManifest, x.LocalPlugin is null ? null : Update(x.LocalPlugin),
@@ -196,62 +243,97 @@ internal sealed class GlobalList(PluginInstallerWindow window) : IInstallerList
     private static string Repo(string repo) => repo == SpecialPluginSource.MainRepo ? Compat.DefaultRepo : repo;
 }
 
-// 国际服没有按仓库分组的功能，分组、展开和收起都由我们自己记，也就没有原版的右键菜单可用
-internal sealed class GlobalRepos : IInstallerRepos
-{
-    private readonly HashSet<string> folded = [];
-
-    public bool Folded(string repo) => folded.Contains(repo);
-    public void Fold(string repo, bool fold) { if (fold) folded.Add(repo); else folded.Remove(repo); }
-    public bool HasMenu => false;
-    public void OpenMenu(string repo) { }
-    public void DrawMenu() { }
-    public IEnumerable<IGrouping<string, InstallerRow>> Order(IEnumerable<IGrouping<string, InstallerRow>> groups)
-        => groups.OrderBy(x => x.Key == RepoNames.Dev ? 0 : x.Key == Compat.DefaultRepo ? 1 : 2).ThenBy(x => RepoNames.Of(x.Key), StringComparer.OrdinalIgnoreCase);
-}
-
 internal sealed class GlobalActions(PluginInstallerWindow window) : IPluginActions
 {
     private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
     private static PluginManager Manager => Service<PluginManager>.Get();
 
     public bool Busy => window.AnyOperationInProgress;
-    public bool Ready(RemotePluginManifest manifest) => Manager.ReposReady;
+    public bool Ready => Manager.ReposReady;
+    public bool UsesTesting(RemotePluginManifest manifest) => Manager.UseTesting(manifest);
     public bool Seen(string name) => window.WasPluginSeen(name);
     public void MarkSeen(InstallerRow row) { Config.SeenPluginInternalName.Add(row.Manifest.InternalName); Config.QueueSave(); }
 
-    public void DrawMenu(InstallerRow row)
+    public void DrawMenu(InstallerRow row, bool open)
     {
-        if (row.Local is { } plugin) window.DrawInstalledPluginContextMenu(plugin, row.Remote, Config.PluginTestingOptIns?.FirstOrDefault(x => x.InternalName == plugin.InternalName));
-        else window.DrawAvailablePluginContextMenu(row.Remote!);
+        if (row.Local is { } plugin)
+        {
+            if (open) ImGui.OpenPopup("InstalledItemContextMenu");
+            window.DrawInstalledPluginContextMenu(plugin, row.Remote, Config.PluginTestingOptIns?.FirstOrDefault(x => x.InternalName == plugin.InternalName));
+            return;
+        }
+        if (open) ImGui.OpenPopup("ItemContextMenu");
+        window.DrawAvailablePluginContextMenu(row.Remote!);
     }
 
     public bool? Updated(LocalPlugin plugin) => window.updatedPlugins?.FirstOrDefault(x => x.AffectedPlugin.InternalName == plugin.InternalName) is { } result ? result.Status == PluginUpdateStatus.StatusKind.Success : null;
     public bool Outdated(RemotePluginManifest manifest) => window.IsAvailableManifestOutdated(manifest, Manager.UseTesting(manifest));
     public bool Incompatible(RemotePluginManifest manifest) => window.IsAvailableManifestIncompatible(manifest);
-    // 国际服没有这个限制
-    public string? InstalledElsewhere(RemotePluginManifest manifest) => null;
     public void Update(AvailablePluginUpdate update) => _ = window.UpdateSinglePlugin(update);
-    public void DrawControls(LocalPlugin plugin, AvailablePluginUpdate? update) => window.DrawPluginControlButton(plugin, update);
-    // 序号只用来收起原版列表里展开的那一项，新排版没有展开
-    public void DrawDelete(LocalPlugin plugin) => window.DrawDeletePluginButton(plugin, -1);
+
+    public Vector2 ToggleSize => new(MathF.Ceiling(ImGui.GetFrameHeight() * 1.55f), ImGui.GetFrameHeight());
+
+    // 卫月把开关、打开、设置和合集画在同一个方法里，开关排第一个。启停牵涉合集、更新和报错，照抄一份容易走样，
+    // 所以仍调用它，只露出开关那一块：露不出来的按钮 ImGui 不会登记，既看不见也点不到。
+    public void DrawToggle(LocalPlugin plugin, AvailablePluginUpdate? update, Vector2 at)
+    {
+        ImGui.PushClipRect(at, at + ToggleSize, true);
+        ImGui.SetCursorScreenPos(at);
+        window.DrawPluginControlButton(plugin, update);
+        ImGui.PopClipRect();
+    }
+
+    public Vector2 DeleteSize
+    {
+        get
+        {
+            using var font = ImRaii.PushFont(UiBuilder.IconFont);
+            return ImGui.CalcTextSize(FontAwesomeIcon.TrashAlt.ToIconString()) + ImGui.GetStyle().FramePadding * 2;
+        }
+    }
+
+    // 卫月的垃圾桶以“接在上一个按钮右边”开头，先放一个没有宽度的占位，才能画在指定的地方
+    public void DrawDelete(LocalPlugin plugin, Vector2 at)
+    {
+        ImGui.SetCursorScreenPos(at - new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
+        ImGui.Dummy(new(0, ImGui.GetFrameHeight()));
+        // 序号只用来收起原版列表里展开的那一项，新排版没有展开
+        window.DrawDeletePluginButton(plugin, -1);
+    }
+
+    public bool CanDelete(LocalPlugin plugin) => plugin.State != PluginState.Loaded;
+
+    public Action? Main(LocalPlugin plugin) => plugin is { IsLoaded: true, DalamudInterface.LocalUiBuilder: { HasMainUi: true } ui } ? () => Try(plugin, ui.OpenMain) : null;
+
+    public Action? Settings(LocalPlugin plugin) => plugin is { IsLoaded: true, DalamudInterface.LocalUiBuilder: { HasConfigUi: true } ui } ? () => Try(plugin, ui.OpenConfig) : null;
+
+    // 选合集的弹出框由 DrawToggle 里的卫月代码画，这里只管打开
+    public Action? Collections(LocalPlugin plugin) => Config.ProfilesEnabled && plugin.Manifest.SupportsProfiles ? () => ImGui.OpenPopup("###pluginProfileChooser" + plugin.Manifest.InternalName) : null;
+
+    // 插件自己的窗口打不开是它的问题，记下来就好，不能连累安装器
+    private static void Try(LocalPlugin plugin, Action open)
+    {
+        try { open(); }
+        catch (Exception exception) { Log.Error(exception, "{Plugin} could not open its window", plugin.Name); }
+    }
+
     public bool OwnStartup(LocalDevPlugin plugin) => Service<ProfileManager>.Get().IsInDefaultProfile(plugin.EffectiveWorkingPluginId);
     public void DrawIssues(LocalDevPlugin plugin) => window.DrawDevPluginValidationIssues(plugin);
-    public bool CanInstall(RemotePluginManifest manifest) => window.updateStatus != Status.InProgress && window.installStatus != Status.InProgress;
+    public bool CanInstall => window.updateStatus != Status.InProgress && window.installStatus != Status.InProgress;
     public void Install(RemotePluginManifest manifest) => window.StartInstall(manifest, Manager.UseTesting(manifest));
-    public bool AcceptsFeedback(RemotePluginManifest manifest) => manifest.AcceptsFeedback;
-    public void DrawFeedback(RemotePluginManifest manifest) => window.DrawSendFeedbackButton(manifest, false, true);
+    public void DrawFeedback(RemotePluginManifest manifest) { if (manifest.AcceptsFeedback) window.DrawSendFeedbackButton(manifest, false, true); }
 }
 
 internal sealed class GlobalTools(PluginInstallerWindow window) : IInstallerTools
 {
     private static PluginManager Manager => Service<PluginManager>.Get();
 
+    public bool OffersUpdateAll => window.pluginListUpdatable.Count > 0 || window.updateStatus != Status.Idle;
     public void DrawUpdateAll() => window.DrawUpdatePluginsButton();
+    public bool Refreshing => !Manager.ReposReady;
     public void Refresh() => Manager.ReloadAllReposAsync();
-    public bool HasDevPlugins => window.hasDevPlugins;
     public void ScanDevPlugins() => Manager.ScanDevPluginsAsync();
-    public void Close() => window.IsOpen = false;
+    public IReadOnlyList<string> FailedRepos => [.. Manager.Repos.Where(x => x.State == PluginRepositoryState.Fail).Select(x => x.PluginMasterUrl)];
 }
 
 // 卫月只记正在做哪一类操作，不记对哪个插件、做到第几个，这两样由这里推算

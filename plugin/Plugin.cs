@@ -85,7 +85,7 @@ public sealed class Plugin : IDalamudPlugin
         guide = new(options, art, OpenSearch, ChangeKey, Save);
         own.AddWindow(search); own.AddWindow(panel); own.AddWindow(guide);
         var host = new HostSkin(FindCimgui, art, large.Push, exception => log.Warning(exception, T("插件安装器换画法出错，先用卫月原来的样子")));
-        windows = new(art, quick, options, host, Save, exception =>
+        windows = new(new(art, quick, options, host, new(large.Push), Save), exception =>
         {
             log.Error(exception, T("新窗口出错，已换回原版"));
             chat.PrintError(CoreWindows.Outdated(exception) ? T("[FFUI] 卫月更新后有窗口对不上，先用卫月原版的样子，其余照常。FFUI 更新后会恢复。")
