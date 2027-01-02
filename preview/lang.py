@@ -7,7 +7,7 @@ HAN = re.compile(r'[\u3400-\u9fff]')
 CODES = ['en', 'ja', 'ko', 'tw', 'de', 'fr', 'es', 'it', 'no', 'ru']
 # 这些中文不用翻译：皮肤和窗口的内部名称、只拿来匹配的关键词、只在中文界面里用的设置页短名
 # 这几个文件里有固定的名称表，画出来时才翻译；别处的中文都必须直接写在 T(…) 或 F(…) 里
-TABLES = {'Compat.cs', 'DataView.cs', 'StyleEditorView.cs', 'SearchBox.cs'}
+TABLES = {'Compat.cs', 'DataView.cs', 'StyleEditorView.cs', 'SearchBox.cs', 'SearchCatalog.cs', 'SettingsSource.cs'}
 QUIET = {'艾欧泽亚 Eorzea', '艾欧泽亚', '键位', '按键', 'Dalamud 样式编辑器', '快捷搜索###EorzeaUiSearch', '常规', '外观', '信息栏', '徽章', '实验', '关于'}
 
 
@@ -71,6 +71,8 @@ def wanted():
                 text = key(line[start:end], holes)
                 if not HAN.search(text) and HAN.search(line[start:end]): sys.exit('%s:%d 插值的洞里有中文，换语言时换不掉' % (path, number))
                 if not HAN.search(text) or silent(text): continue
+                # 写成 ["标题"] = 值 的是拿来对应卫月窗口里的标题的，不显示
+                if line[:start].strip() == '[' and re.match(r'\]\s*=', line[end:]): continue
                 shown = re.search(r'\b[TF]\($', line[:start]) is not None
                 keys.setdefault(text, []).append((path, number, shown))
     return keys
@@ -89,7 +91,7 @@ def main():
         words = json.load(open('lang/%s.json' % code, encoding='utf-8'))
         for text, places in keys.items():
             if text not in words: bad += 1; print('%s 缺 %s:%d %r' % ((code,) + places[0][:2] + (text,)))
-            elif sorted(re.findall(r'\{\d[^}]*\}', text)) != sorted(re.findall(r'\{\d[^}]*\}', words[text])) or '{Missing}' in text and '{Missing}' not in words[text]:
+            elif sorted(re.findall(r'\{\d[^}]*\}', text)) != sorted(re.findall(r'\{\d[^}]*\}', words[text])) or sorted(re.findall(r'\{[A-Za-z]+\}', text)) != sorted(re.findall(r'\{[A-Za-z]+\}', words[text])):
                 bad += 1; print('%s 占位符不同 %r -> %r' % (code, text, words[text]))
         for text in words.keys() - keys.keys(): bad += 1; print('%s 用不到 %r' % (code, text))
     print('翻译核对: %d 句 × %d 种语言，问题 %d 处（应为 0）' % (len(keys), len(CODES), bad))

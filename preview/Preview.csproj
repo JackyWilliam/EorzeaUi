@@ -24,6 +24,7 @@
     <Reference Include="Reloaded.Hooks.Definitions"><HintPath>$(Hooks)Reloaded.Hooks.Definitions.dll</HintPath><Private>false</Private></Reference>
     <Compile Include="..\plugin\CimguiTargets.cs;..\plugin\GameArt.cs;..\plugin\SkinHooks.cs;..\plugin\Readable.cs;..\plugin\EorzeaStyle.cs;..\plugin\Options.cs;..\plugin\SearchHotkey.cs;..\plugin\DactSearch.cs;..\plugin\Matcher.cs;..\plugin\Lang.cs;..\plugin\Windows\*.cs;..\plugin\Hosted\*.cs;..\plugin\Themes\*.cs" />
     <Compile Include="..\plugin\Windows\Global\*.cs" Condition="'$(Edition)' == 'Global'" />
+    <Compile Include="..\plugin\Windows\Chinese\*.cs" Condition="'$(Edition)' != 'Global'" />
     <EmbeddedResource Include="..\plugin\pinyin.txt" LogicalName="pinyin.txt" />
     <EmbeddedResource Include="..\plugin\lang\*.json" LogicalName="lang.%(Filename).json" />
     <Using Include="EorzeaUi.Lang" Static="true" />

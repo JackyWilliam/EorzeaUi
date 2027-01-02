@@ -52,11 +52,16 @@ internal sealed class QuickSearch(Options options, SearchHotkey hotkey, GameArt 
     {
         ImGui.TextWrapped(T("在一个框里找插件、卫月设置和聊天命令，装了 DACT 也能搜到它的功能。"));
         ImGui.TextWrapped(T("点左上角的“快捷搜索”按钮，或者按下面的快捷键打开。"));
-        if (ImGui.Button(T("查看使用说明"))) guide();
+        GuideButton();
         ImGuiHelpers.ScaledDummy(4); ImGui.Separator(); ImGuiHelpers.ScaledDummy(4);
         Keys();
         ImGuiHelpers.ScaledDummy(4); ImGui.Separator(); ImGuiHelpers.ScaledDummy(4);
         Author();
+    }
+
+    public void GuideButton()
+    {
+        if (ImGui.Button(T("查看使用说明"))) guide();
     }
 
     // 本插件的源码库是私有的，给别人的仓库链接用同一作者的 DACT。这一页在卫月设置里，所以要写明是哪个插件的。

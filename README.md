@@ -38,7 +38,9 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 | `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方只放在 `Windows/Compat.cs` |
 | `plugin/Themes/` | 界面主题。`GameThemes.cs` 是八套主题的数据（贴图目录、配色、各种底的平均颜色），游戏以后加新主题只要在这里加一份；`ActiveTheme.cs` 读游戏正在用哪套，`ThemeTextures.cs` 在后台读贴图、整套换上，`Wardrobe.cs` 让样式和贴图同一帧一起换 |
 | `plugin/Hosted/` | 托管卫月自己的窗口，国服的插件安装器走这里。`DrawTap.cs` 只在画这个窗口时接管 ImGui 绑定库的几个绘制函数，`HostPalette.cs` 按名字读出它用的颜色，`HostPainter.cs` 看颜色和形状认出是哪种控件，换成游戏的样子；认不出来的照原样画 |
-| `plugin/Windows/Global/` | 国际服的插件安装器，按国服新版的排法重新排版。画面只认 `Installer.cs` 里的接口，由 `InstallerGlobal.cs` 对接卫月 |
+| `plugin/Windows/Global/` | 只有国际服用的：插件安装器、卫月设置和样式编辑器按我们的排法重排。安装器的画面只认 `Installer.cs` 里的接口，由 `InstallerGlobal.cs` 对接卫月 |
+| `plugin/Windows/Chinese/` | 只有国服用的。国服的安装器和设置窗口用卫月自己的，只换画法（`plugin/Hosted/`）；样式编辑器不动 |
+| `plugin/Windows/SearchCatalog.cs` | 快捷搜索能找到的东西，每一类各自收集。卫月改了哪一处，就只少那一类 |
 | `plugin/lang/` | 各语言的译文。源码里直接写中文，这里按中文原文对照；改了中文，每个文件里对应的那一条也要改 |
 | `preview/` | 离线检查：不开游戏，用卫月的真实窗口代码跑一遍，模拟点击和打字，并渲染成图片。两边的安装器不同，造测试数据的部分分在 `ProbeCn.cs` 和 `ProbeGlobal.cs`，检查内容分在 `InstallerCnWork.cs` 和 `InstallerGlobalWork.cs` |
 | `publicize/` | 生成只供编译使用的 Dalamud 引用，让编译器能检查对内部成员的调用 |

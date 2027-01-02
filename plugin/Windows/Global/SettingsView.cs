@@ -33,8 +33,8 @@ internal sealed class SettingsView(SettingsWindow window, Nav side, QuickSearch 
             using var nav = ImRaii.Child("##nav", new Vector2(QuickSearch.Width, -footer), true, ImGuiWindowFlags.AlwaysUseWindowPadding);
             if (nav) foreach (var tab in window.tabs)
             {
-                var pressed = side.Item(Compat.ShortName(tab), !searching && !own && tab == active);
-                if (Compat.ShortName(tab) != tab.Title && ImGui.IsItemHovered()) ImGui.SetTooltip(tab.Title);
+                var pressed = side.Item(SettingsSource.ShortName(tab), !searching && !own && tab == active);
+                if (SettingsSource.ShortName(tab) != tab.Title && ImGui.IsItemHovered()) ImGui.SetTooltip(tab.Title);
                 if (!pressed) continue;
                 Select(tab); own = false; window.searchInput = string.Empty; quick.StopRecording();
             }
@@ -75,7 +75,7 @@ internal sealed class SettingsView(SettingsWindow window, Nav side, QuickSearch 
             var found = tab.Entries.Where(entry => entry.IsVisible && entry.MatchesSearch(window.searchInput)).ToList();
             if (found.Count == 0) continue;
             any = true;
-            ImGui.TextColored(ImGuiColors.DalamudOrange, Compat.ShortName(tab)); ImGui.Separator();
+            ImGui.TextColored(ImGuiColors.DalamudOrange, SettingsSource.ShortName(tab)); ImGui.Separator();
             foreach (var entry in found) { entry.Draw(); ImGuiHelpers.ScaledDummy(4); }
             ImGuiHelpers.ScaledDummy(8);
         }

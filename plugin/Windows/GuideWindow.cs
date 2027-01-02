@@ -52,7 +52,7 @@ internal sealed class GuideWindow : Window
                 string any = T("随时都能按，再按一次关闭"); Keys(); Short.Flow(ImGui.CalcTextSize(any).X, 10 * s);
                 ImGui.AlignTextToFramePadding(); Short.Wrapped(any, ImGuiColors.DalamudGrey);
             }
-            Soft(T("也可以点插件安装器、卫月设置左上角的“快捷搜索”"));
+            Soft(Compat.SearchEntrance);
         });
         Step(FontAwesomeIcon.Pen, T("输入"), () => { Soft(T("名字、用途、拼音都行，例如：更新、gengxin、gx")); Soft(T("没想好就按 ↓，会列出最近用过的和常用的页面")); });
         Step(FontAwesomeIcon.Check, T("选择"), () => Soft(T("↑↓ 选择，Enter 打开；带开关的那几行会直接切换")));
@@ -62,7 +62,7 @@ internal sealed class GuideWindow : Window
         ImGui.SameLine(); if (ImGui.Button(T("改快捷键"))) { IsOpen = false; change(); }
         string done = T("知道了"); var wide = Math.Max(90 * s, ImGuiHelpers.GetButtonSize(done).X); ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - wide);
         if (ImGui.Button(done, new Vector2(wide, 0))) IsOpen = false;
-        Short.Wrapped(T("以后想再看，在“卫月设置 → 快捷搜索”里"), ImGuiColors.DalamudGrey);
+        Short.Wrapped(Compat.GuideEntrance, ImGuiColors.DalamudGrey);
     }
 
     private void Step(FontAwesomeIcon icon, string name, Action body)

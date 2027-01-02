@@ -195,7 +195,7 @@ internal static unsafe partial class CoreWork
         var letters = TitleNames.Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
         fixed (ushort* some = letters) { titleFont = io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); }
         // 搜索框的大字体在游戏里字是全的，这里只放测试会打的字，省得每次都烘焙两万个字
-        var typed = (T("搜索插件、设置或命令") + "已安装所有集合可以测试中不兼容收藏开发版全部插件可更新启用禁用本地更新日志方案仓库设置隐藏任务聊天翻译小地图增强背包搜索队伍招募筛选示例战斗统计开发中的插件传送副本倒计时宏编辑器幻化预览旧版采集间提醒搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
+        var typed = (T("搜索插件、设置或命令") + "常规外观窗口与交互游戏界面音频高级搜索结果已安装所有集合可以测试中不兼容收藏开发版全部插件可更新启用禁用本地更新日志方案仓库设置隐藏任务聊天翻译小地图增强背包搜索队伍招募筛选示例战斗统计开发中的插件传送副本倒计时宏编辑器幻化预览旧版采集间提醒搜索插件、设置或命令悬浮窗战斗任务栏翻译口合并外观仓库倒计时声音与播报更新字体示例快捷键" + new string([.. Enumerable.Range(32, 95).Select(c => (char)c)])).Distinct().Order().SelectMany(c => new[] { (ushort)c, (ushort)c }).Append((ushort)0).ToArray();
         fixed (ushort* some = typed) { largeFont = LangCode != "zh" ? Noto(assets, 24, some) : io.Fonts.AddFontFromFileTTF(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "msyh.ttc"), 24, default, some); io.Fonts.Build(); }
         var game = new Lumina.GameData(sqpack); if (LangCode != "zh") foreach (var font in new[] { io.Fonts.Fonts[0], largeFont }) Widen(font, game);
         raster = new(io.Fonts); Pages(io.Fonts, raster);
@@ -235,10 +235,12 @@ internal static unsafe partial class CoreWork
         var ui = Service<DalamudInterface>.Get(); var installer = ui.pluginWindow; var settings = ui.settingsWindow;
         var options = new Options { Grouped = true }; var hotkey = new SearchHotkey(options, keys.Contains); SearchBox box = null!; OptionsWindow panel = null!; GuideWindow guide = null!; CoreWindows core = null!;
         var quick = new QuickSearch(options, hotkey, art, () => box.ToggleSearch(), () => guide.IsOpen = true, () => { }); var host = new HostSkin(() => cimgui, art, Large, e => error ??= e); hooks.Host = host.Painter; kit = new(art, quick, options, host, new(Large), () => { }); core = new CoreWindows(kit, e => error ??= e);
+        // 和插件里一样：设置窗口里没有改键页时，打开插件自己的小窗口
+        void ChangeKey() { if (!core.ShowSearchPage()) panel.IsOpen = true; }
         // 皮肤关着时只用搜索，设置名称也不能是代号
         Service<CallGate>.Provide((CallGate)typeof(CallGate).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)[0].Invoke([])); // 接口走卫月真正的通道
-        var lone = new SearchBox(new(), new(Gates), art, () => { }, () => { }, Large, () => { });
-        box = new(options, new(Gates), art, () => panel.IsOpen = true, () => { if (!core.ShowSearchPage()) panel.IsOpen = true; }, Large, () => kept++); panel = new(options, quick, () => { }); var saved = 0; guide = new(options, art, () => box.ToggleSearch(), () => core.ShowSearchPage(), () => saved++);
+        var lone = new SearchBox(new(), new(new(Gates), () => { }, () => { }), art, Large, () => { });
+        box = new(options, new(new(Gates), () => panel.IsOpen = true, ChangeKey), art, Large, () => kept++); panel = new(options, quick, () => { }); var saved = 0; guide = new(options, art, () => box.ToggleSearch(), ChangeKey, () => saved++);
         // 卫月的翻译按调用方查找：没登记时从这里查只能得到代号，换上新窗口后应当查得到。
         Console.WriteLine("登记前: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         lone.ToggleSearch(); lone.Find("外观"); Console.WriteLine($"没换窗口时搜“外观”: {lone.Results.Count} 条，代号 {lone.Results.Count(x => x.Title.StartsWith('#') || x.Where.Contains('#'))} 条");
@@ -252,17 +254,18 @@ internal static unsafe partial class CoreWork
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
         if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Framed(installer); Navigation(ui); }
-        if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
+        if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); Editing(ui); }
         if (only is null or "freeze") Racing(installer); // 单独一组：真卡死时只结束这一个进程
         if (only is "frame") Framed(installer); // 只看铜框
         if (only is "theme") { ThemeWork.Loading(); Changing(installer, art, theme, Wear); Searching(installer, box, theme, Wear); } // 换界面主题
         if (only is "installer") InstallerScenario(installer, core, options); // 只看安装器，改画法时反复跑
+        if (only is "settings") { installer.IsOpen = false; SettingsScenario(settings, core); } // 只看设置窗口
         if (only is "words") { system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide); Words(ui, hooks, box, panel, guide, core, game, style); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个；界面断言 {asserts} 次"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
         system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide);
         guide.IsOpen = true; Idle(6); Shot("说明"); Tap("知道了"); Console.WriteLine($"说明点“知道了”: 打开={guide.IsOpen}，记为看过={options.GuideSeen}，保存 {saved} 次");
         guide.IsOpen = true; Idle(6); Tap("试一试"); Idle(12); Console.WriteLine($"说明点“试一试”: 说明={guide.IsOpen}，搜索框={box.IsOpen}，保存 {saved} 次"); Press(ImGuiKey.Escape); Idle(12);
-        guide.IsOpen = true; Idle(6); Tap("改快捷键"); Idle(6); Console.WriteLine($"说明点“改快捷键”: 看到改键页={Has("用快捷键打开快捷搜索")}"); Tap("查看使用说明"); Idle(6); Console.WriteLine("设置里再打开说明=" + guide.IsOpen); Tap("知道了"); settings.IsOpen = false; Idle();
+        guide.IsOpen = true; Idle(6); Tap("改快捷键"); Idle(6); Console.WriteLine($"说明点“改快捷键”: 看到改键页={Has("用快捷键打开快捷搜索")}"); Tap("查看使用说明"); Idle(6); Console.WriteLine("设置里再打开说明=" + guide.IsOpen); Tap("知道了"); settings.IsOpen = panel.IsOpen = false; Idle();
         installer.Size = new(830, 570); Idle(6); Shot("安装器-最小"); installer.Size = new(1140, 760); Idle(6);
         Entrances(ui, box, options, hotkey); Waiting(installer); Extra(ui); Search(ui, box, panel, options, hotkey, core);
         // 编辑样式时皮肤会让开，搜索框和等待对话框要能用普通颜色画
@@ -420,6 +423,17 @@ internal static unsafe partial class CoreWork
             Idle(4);
             Shot($"主题-搜索-{theme.Name}");
             Console.WriteLine($"{theme.Name}: 搜索框底色={Drawn(theme.Ink.Slab)}（应为 True），选中行={Drawn(theme.Ink.Pick)}（应为 True），文字={Drawn(theme.Palette.Text)}（应为 True）");
+        }
+
+        // 再换一个结果多、带开关的词，八套各截一张完整的样子
+        for (var i = 0; i < 2; i++) Press(ImGuiKey.Backspace);
+        foreach (var c in "窗口") io.AddInputCharacter(c);
+        Idle(40);
+        foreach (var theme in GameThemes.All)
+        {
+            wear(theme);
+            Idle(4);
+            Shot($"聚焦搜索-{theme.Name}");
         }
 
         wear(first);
@@ -718,7 +732,7 @@ internal static unsafe partial class CoreWork
         void At(string name, float x, float y) { Vector2 at = new(x, y); for (var i = 0; i < 12; i++) Frame(at); Shot("侧栏-" + name); }
         At("安装器-没指着", 1175, 795); foreach (var y in new[] { 72, 110, 135, 160, 185, 230 }) At("安装器-" + y, 90, y);
         ui.pluginWindow.IsOpen = false; ui.settingsWindow.IsOpen = true; ui.settingsWindow.Position = new(20, 20); ui.settingsWindow.Size = new(940, 680); Idle(6);
-        foreach (var y in new[] { 72, 100, 125 }) At("设置-" + y, 90, y);
+        SettingsHover(At);
         ui.settingsWindow.IsOpen = false; ui.pluginWindow.IsOpen = true; Idle(6);
     }
 
@@ -746,37 +760,6 @@ internal static unsafe partial class CoreWork
         foreach (var (name, n) in new[] { ("示例战斗统计.Update", 1), ("聊天翻译.OnFramework", 3), ("宏编辑器.Tick", 2) }) Dalamud.Game.Framework.StatsHistory[name] = [.. Enumerable.Range(1, 20).Select(i => i * n * .01)];
         Idle(6); Shot("插件性能-绘制"); Tap("更新耗时"); Shot("插件性能-更新"); Tap("函数拦截"); Shot("插件性能-拦截"); ui.pluginStatWindow.showDalamudHooks = true; Idle(3); Shot("插件性能-拦截含卫月");
         ui.pluginStatWindow.showDalamudHooks = false; Dalamud.Interface.UiBuilder.DoStats = Dalamud.Game.Framework.StatsEnabled = false; stats.IsOpen = false; Idle();
-    }
-
-    // 样式编辑器。和插件里一样：编辑器打开时皮肤让开，用卫月自己的样式画。
-    private static void Styles(DalamudInterface ui, SkinHooks hooks, Dalamud.Interface.Style.StyleModel skin, CoreWindows core)
-    {
-        var config = Service<DalamudConfiguration>.Get(); var editor = ui.styleEditorWindow; var saved = config.SavedStyles!;
-        hooks.Enabled = false; saved.First(x => x.Name == config.ChosenStyle).Apply();
-        editor.Position = new(60, 20); editor.Size = new(1040, 740); editor.SizeCondition = ImGuiCond.Always; editor.IsOpen = true; Idle(8); Shot("样式编辑器-自带");
-        string Names() => string.Join("、", saved.Select(x => x.Name)); void Say(string what) => Console.WriteLine($"{what}: 选中 {saved[editor.currentSel].Name}，使用中 {config.ChosenStyle}，列表 {Names()}");
-        Tap("复制一份"); Say("复制一份"); Shot("样式编辑器-颜色");
-        Tap("尺寸"); Shot("样式编辑器-尺寸"); Tap("毛玻璃"); Shot("样式编辑器-毛玻璃"); Tap("角色"); Shot("样式编辑器-角色");
-        config.CharacterStyleAssignments.Add(new("示例角色", 1, "海猫茶屋") { StyleName = saved[^1].Name }); config.CharacterStyleAssignments.Add(new("另一个角色", 2, "神意之地")); Idle(3); Shot("样式编辑器-角色已指定");
-
-        // 改尺寸后换样式：先问，选“继续编辑”不动，选“不保存”恢复，选“保存”留下
-        Tap("尺寸"); float Line() => ImGui.GetStyle().WindowBorderSize; var before = Line(); var model = saved[editor.currentSel];
-        for (var i = 0; i < 60 && !Has("滑块和滚动条"); i++) { io.AddMouseWheelEvent(0, -1); Frame(new(700, 300)); }
-        Idle(3); Shot("样式编辑器-尺寸往下"); Tap("窗口", -1); Console.WriteLine($"点窗口边框: {before} -> {Line()}，提示未保存={Has("有改动还没保存")}");
-        Tap(saved[0].Name); Shot("样式编辑器-还没保存"); Tap("继续编辑"); Say("继续编辑后"); Console.WriteLine("修改还在=" + (Line() != before));
-        Tap(saved[0].Name); Tap("不保存"); Say("不保存后"); Console.WriteLine($"样式里的边框没变={((Dalamud.Interface.Style.StyleModelV1)saved[3]).WindowBorderSize == before}");
-        Tap(saved[3].Name); Tap("重命名"); Shot("样式编辑器-重命名"); foreach (var letter in "我的样式") io.AddInputCharacter(letter); Idle(2); Tap("确定"); Say("重命名后"); Console.WriteLine("角色指定跟着改名=" + config.CharacterStyleAssignments[0].StyleName);
-        Tap("颜色"); model = saved[editor.currentSel]; var swatch = TextAt("文字"); Click(swatch.X - 36, swatch.Y); Shot("样式编辑器-取色"); var ink = ImGui.GetStyle().Colors[0]; Click(swatch.X + 80, swatch.Y + 150); Console.WriteLine($"取色后文字颜色变了={ink != ImGui.GetStyle().Colors[0]}"); var back = TextAt("改之前"); Click(back.X, back.Y + 30); Console.WriteLine($"点“改之前”恢复={ink == ImGui.GetStyle().Colors[0]}"); Click(1090, 750);
-
-        // 直接改插件常用颜色再放弃，样式对象里不能留下修改
-        Tap("保存"); Say("保存后"); Idle(3);
-        var red = saved[3].BuiltInColors!.DalamudRed; for (var i = 0; i < 90 && !Has("防护职业"); i++) { io.AddMouseWheelEvent(0, -1); Frame(new(700, 300)); }
-        Idle(3); var spot = TextAt("红"); Click(spot.X - 28, spot.Y); var beside = TextAt("现在"); Click(beside.X - 180, beside.Y + 90); Shot("样式编辑器-改插件颜色"); Console.WriteLine($"改了插件常用的红={red != saved[3].BuiltInColors!.DalamudRed}"); Click(1090, 750);
-        editor.IsOpen = false; Idle(3); Console.WriteLine($"没保存就关闭: 样式里的红恢复={red == saved[3].BuiltInColors!.DalamudRed}，正在用的红恢复={red == Dalamud.Interface.Colors.ImGuiColors.DalamudRed}"); editor.IsOpen = true; Idle(6);
-        Tap("复制分享码"); var code = ImGui.GetClipboardText(); Console.WriteLine("分享码开头: " + code[..Math.Min(3, code.Length)] + " 已复制提示=" + (code.Length > 100)); Tap("导入"); Say("导入后"); ImGui.SetClipboardText("不是样式"); Tap("导入"); Console.WriteLine("无效内容提示=" + Has("剪贴板里不是有效的样式")); Shot("样式编辑器-导入失败");
-        Tap("删除"); Shot("样式编辑器-删除"); Tap("删除", -1); Say("删除后");
-        editor.Size = new(890, 560); Idle(6); Shot("样式编辑器-最小"); Tap("不保存，关闭"); Console.WriteLine("关闭后打开=" + editor.IsOpen); config.CharacterStyleAssignments.Clear();
-        editor.IsOpen = false; Idle(); skin.Apply(); hooks.Enabled = true; Idle(3);
     }
 
     private static ImFontPtr titleFont, largeFont;
@@ -847,13 +830,7 @@ internal static unsafe partial class CoreWork
         var settings = ui.settingsWindow; var installer = ui.pluginWindow;
         var entry = SearchEntry(installer); for (var i = 0; i < 12; i++) Frame(entry); Shot("入口-安装器悬停");
         Click(entry.X, entry.Y); Idle(12); Shot("入口-安装器打开"); Console.WriteLine($"点安装器入口后搜索框打开={box.IsOpen}（应为 True）"); Press(ImGuiKey.Escape); Idle(12); Console.WriteLine($"Esc 后搜索框打开={box.IsOpen}，安装器还开着={installer.IsOpen}");
-        installer.IsOpen = false; settings.IsOpen = true; settings.Position = new(20, 20); settings.Size = new(940, 680); Idle(6); Shot("入口-设置");
-        Tap("快捷搜索"); Idle(12); Console.WriteLine("点设置入口后搜索框打开=" + box.IsOpen); foreach (var letter in "快捷键") io.AddInputCharacter(letter); Idle(8); Shot("入口-搜快捷键"); Press(ImGuiKey.Enter); Idle(12); Shot("入口-改键页"); Console.WriteLine($"搜快捷键回车后: 搜索框打开={box.IsOpen}，看到改键页={Has("用快捷键打开快捷搜索")}，有链接={Has("作者的 GitHub") && Has("DACT 仓库")}");
-        Tap("Ctrl+Shift+T", -1); Shot("入口-录制"); Console.WriteLine("正在录制=" + hotkey.Recording); keys.Add(0x1B); hotkey.Poll(() => true); Console.WriteLine($"按 Esc: 录制={hotkey.Recording}，这一下 Esc 不关窗口={hotkey.Busy}"); keys.Clear(); hotkey.Poll(() => true); Console.Write($"刚松开还算在录制={hotkey.Busy}，"); Thread.Sleep(260); Console.WriteLine("之后恢复正常=" + !hotkey.Busy); Idle(2);
-        Tap("Ctrl+Shift+T", -1); keys.UnionWith([18, 'J']); hotkey.Poll(() => true); keys.Clear(); hotkey.Poll(() => true); Idle(3); Shot("入口-改键后"); Console.WriteLine("改成 " + SearchHotkey.Name(options.Key, options.Modifiers) + "，有恢复默认=" + Has("恢复默认")); Tap("恢复默认"); Console.WriteLine("恢复成 " + SearchHotkey.Name(options.Key, options.Modifiers));
-        Tap("常规"); Console.WriteLine($"切回常规后改键页还在={Has("用快捷键打开快捷搜索")}");
-        foreach (var word in new[] { "快捷键", "DACT", "字体" }) { settings.searchInput = word; Idle(3); Console.WriteLine($"设置里搜“{word}”: 有改键页={Has("用快捷键打开快捷搜索")}"); if (word == "快捷键") Shot("入口-设置里搜快捷键"); }
-        settings.searchInput = ""; settings.IsOpen = false; installer.IsOpen = true; Idle(6);
+        SettingsEntrance(ui, box, options, hotkey);
     }
 
     private static void Search(DalamudInterface ui, SearchBox box, OptionsWindow panel, Options options, SearchHotkey hotkey, CoreWindows core)
@@ -889,10 +866,10 @@ internal static unsafe partial class CoreWork
         Press(ImGuiKey.Escape); box.ToggleSearch(); Idle(8); Type("翻译"); Console.WriteLine("翻译: " + List() + string.Join("、", box.Results.Select(x => x.Where))); Press(ImGuiKey.Escape);
         box.ToggleSearch(); Idle(8); Type("窗口"); Shot("搜索-窗口"); Console.WriteLine("窗口: " + List());
         Press(ImGuiKey.Escape); Console.WriteLine("Esc 后打开: " + box.IsOpen);
-        box.ToggleSearch(); Idle(8); Type("窗口合并"); Console.WriteLine("窗口合并: " + List()); Press(ImGuiKey.Enter); Idle(4); Shot("搜索-跳到设置");
+        box.ToggleSearch(); Idle(8); Type(Docking); Console.WriteLine(Docking + ": " + List()); Press(ImGuiKey.Enter); Idle(4); Shot("搜索-跳到设置");
         Console.WriteLine("跳转后: 设置窗口打开=" + ui.settingsWindow.IsOpen + " 搜索词=" + ui.settingsWindow.searchInput);
         box.ToggleSearch(); Idle(8); Type("外观 设置"); Console.WriteLine("外观 设置: " + List()); Press(ImGuiKey.Enter); Idle(4); Shot("搜索-跳到分类");
-        Console.WriteLine($"再跳到分类后: 搜索词=“{ui.settingsWindow.searchInput}” 分类={ui.settingsWindow.tabs.FirstOrDefault(x => x.IsOpen)?.Kind}"); ui.settingsWindow.IsOpen = false; Idle();
+        Console.WriteLine($"再跳到分类后: 搜索词=“{ui.settingsWindow.searchInput}” 分类={Current(ui.settingsWindow)}"); ui.settingsWindow.IsOpen = false; Idle();
         // 点列表空白处、连着打字，输入框都不能丢字
         box.ToggleSearch(); Idle(8); Type("更"); var pane = ImGuiP.FindWindowByName("###EorzeaUiSearch"); Click(pane.Pos.X + 100, pane.Pos.Y + 60 + 16); Type("新"); Console.WriteLine($"点空白处后接着打字: {List()}"); Press(ImGuiKey.Escape);
         box.ToggleSearch(); Idle(2); foreach (var letter in "更新") { io.AddInputCharacter(letter); Frame(Away); } Idle(6); Console.WriteLine($"刚打开就打字: {List()}"); Press(ImGuiKey.Escape);
@@ -905,7 +882,7 @@ internal static unsafe partial class CoreWork
         box.ToggleSearch(); Idle(4); options.Recent.Clear(); box.ToggleSearch(); Idle(12); box.ToggleSearch(); var wrong = 0; var cases = new (string Text, string First)[]
         {
             ("更新日志", "更新日志"), ("gengxinrizhi", "更新日志"), ("gxrz", "更新日志"), ("geng xin ri zhi", "更新日志"), ("gengxrz", "更新日志"), ("GXRZ", "更新日志"), ("beibaosousuo", "背包搜索"), ("bbss", "背包搜索"), ("bei bao", "背包搜索"),
-            ("设置", "卫月设置"), ("插件仓库", "插件仓库"), ("cjck", "插件仓库"), ("chongzhi", "清空当前战斗"), ("qingkong", "清空当前战斗"), ("报错", "日志窗口"), ("baocuo", "日志窗口"), ("console", "日志窗口"), ("字号", "字体和界面大小"), ("外观 设置", "外观"), ("anzhuang", "已安装插件"), ("xiazai", "所有插件"), ("hong", "宏编辑器"), ("hbjq sz", "宏编辑器 设置"),
+            ("设置", "卫月设置"), ("插件仓库", "插件仓库"), ("cjck", "插件仓库"), ("chongzhi", "清空当前战斗"), ("qingkong", "清空当前战斗"), ("报错", "日志窗口"), ("baocuo", "日志窗口"), ("console", "日志窗口"), ("字号", FontSize), ("外观 设置", "外观"), ("anzhuang", "已安装插件"), ("xiazai", "所有插件"), ("hong", "宏编辑器"), ("hbjq sz", "宏编辑器 设置"),
             ("/sample0", "/sample0"), ("sample0", "/sample0"), ("/sample0 open now", "/sample0 open now"), ("/nothing here", ""), ("qzqz", ""), (" 更新日志 ", "更新日志"),
         };
         foreach (var (text, first) in cases) { box.Find(text); var got = box.Results.Count == 0 ? "" : box.Results[0].Title; if (got == first) continue; wrong++; Console.WriteLine($"搜索不对“{text}”: 第一条是“{got}”，应为“{first}”；" + string.Join("、", box.Results.Take(6).Select((x, i) => $"{x.Title}<{box.Heads[i]}>"))); }
@@ -924,8 +901,9 @@ internal static unsafe partial class CoreWork
 
         foreach (var word in new[] { "更新", "字体", "示例" }) { box.Find(word); Console.WriteLine($"说明里的例子“{word}”: {List()}"); }
 
-        box.ToggleSearch(); Idle(8); Type("仓库"); Press(ImGuiKey.Enter); Idle(4); Console.WriteLine($"搜“仓库”回车: 分类={ui.settingsWindow.tabs.FirstOrDefault(x => x.IsOpen)?.Kind}，安装器={probe.Opened}，列表 {List()}"); ui.settingsWindow.IsOpen = false; Idle();
+        box.ToggleSearch(); Idle(8); Type("仓库"); Press(ImGuiKey.Enter); Idle(4); Console.WriteLine($"搜“仓库”回车: 分类={Current(ui.settingsWindow)}，安装器={probe.Opened}，列表 {List()}"); ui.settingsWindow.IsOpen = false; Idle();
         Shared(box, List, Type);
+        Partial(ui, box);
 
         // 快捷键：按住只触发一次，修饰键多了少了都不触发，录制后用新按键。
         bool Poll(params int[] keys) { down.Clear(); down.UnionWith(keys); return hotkey.Poll(() => true); }
@@ -934,6 +912,52 @@ internal static unsafe partial class CoreWork
         Poll(); Poll('J'); var alone = hotkey.Recording; Poll(18, 'J');
         Console.WriteLine($"录制: 单独字母被忽略={alone}，录到 {SearchHotkey.Name(options.Key, options.Modifiers)}，录完按着不触发={!Poll(18, 'J')}，松开再按={Poll()}{Poll(18, 'J')}");
         panel.IsOpen = false; Idle(); system.RemoveWindow(box); system.RemoveWindow(panel); io.DeltaTime = 1f / 60; Idle();
+    }
+
+    // 卫月改掉一处内部代码时，快捷搜索只该少那一类。拿掉设置窗口，就和那一处对不上一样，读到它就会出错
+    private static void Partial(DalamudInterface ui, SearchBox box)
+    {
+        int[] Count() => [.. Enumerable.Range(0, 6).Select(group => box.Every.Count(x => x.Group == group))];
+        box.ToggleSearch();
+        var before = Count();
+        box.ToggleSearch();
+        Idle(12);
+
+        var settings = ui.settingsWindow;
+        Set(ui, "settingsWindow", null);
+        box.ToggleSearch();
+        Idle(4);
+        var after = Count();
+        box.Find("更新日志");
+        Console.WriteLine($"有一类对不上时搜索照样打开={box.IsOpen}（应为 True），别的还搜得到={box.Results.Count > 0 && box.Results[0].Title == "更新日志"}（应为 True）");
+        Console.WriteLine($"只少了设置那一类={after[4] == 0 && before[4] > 0 && after[0] == before[0] && after[2] == before[2] && after[5] == before[5]}（应为 True）：原来 {string.Join("/", before)}，现在 {string.Join("/", after)}");
+
+        // 列得出来、点开时才对不上：说清楚，搜索框不能变成报错画面
+        // 要像真人那样打字：只改结果不改输入框的话，下一帧输入框会把旧内容送回来，提示也就跟着清掉
+        var lost = ui.pluginWindow;
+        foreach (var letter in "更新日志") io.AddInputCharacter(letter);
+        Idle(8);
+        Set(ui, "pluginWindow", null);
+        Press(ImGuiKey.Enter);
+        Idle(6);
+        Console.WriteLine($"点开时对不上，搜索框还在={box.IsOpen}（应为 True），说清楚了={texts.Any(x => x.Text.Contains("打不开"))}（应为 True）");
+        Shot("搜索-点开时对不上");
+        Set(ui, "pluginWindow", lost);
+        Set(ui, "settingsWindow", settings);
+        box.ToggleSearch();
+        Idle(12);
+    }
+
+    // 插件靠标题认出样式编辑器开着，好让皮肤让开。他改了标题，这里会先发现
+    private static void Editing(DalamudInterface ui)
+    {
+        var closed = StyleEditing.Active;
+        ui.styleEditorWindow.IsOpen = true;
+        Idle(4);
+        var open = StyleEditing.Active;
+        ui.styleEditorWindow.IsOpen = false;
+        Idle(4);
+        Console.WriteLine($"认得出样式编辑器开着={open && !closed && !StyleEditing.Active}（应为 True）");
     }
 
     // 插件拿到的接口对象，只有 IPC 是真的。
@@ -1032,25 +1056,7 @@ internal static unsafe partial class CoreWork
         var sizes = new SizesWindow { IsOpen = true, Position = new(20, 20), Size = new(1000, 740), SizeCondition = ImGuiCond.Always }; system.AddWindow(sizes);
         Idle(6); Shot("比例-控件"); Click(500, 400); Shot("比例-有焦点");
         io.FontGlobalScale = 1.5f; Idle(6); Shot("比例-字号150%"); io.FontGlobalScale = 1; system.RemoveWindow(sizes);
-        settings.IsOpen = true; settings.Position = new(120, 60); settings.Size = new(940, 680);
-        Idle(6); Shot("设置-新排版");
-#if GLOBAL
-        // “关于”页一打开就要问游戏在哪个场景，还会放音乐。这里没有游戏，跳过打开那一步，只看画得对不对
-        var about = (Dalamud.Interface.Internal.Windows.Settings.Tabs.SettingsTabAbout)settings.tabs.First(x => x.Kind == Dalamud.Interface.SettingsOpenKind.About);
-        about.IsOpen = true; about.creditsText = "\nDalamud\nA FFXIV Plugin Framework\n\n\nCreated by:\n\ngoat\nYour plugins were made by:\n\n示例战斗统计 by 示例作者\n"; about.creditsThrottler.Start();
-#endif
-        foreach (var tab in settings.tabs) { settings.setActiveTab = tab; Idle(tab == settings.tabs[^1] ? 560 : 6); Shot("设置-" + tab.Kind); }
-        settings.searchInput = "窗口"; Idle(6); Shot("设置-搜索"); settings.searchInput = "";
-        Tap("常规"); Console.WriteLine("点击侧栏后的设置分类: " + string.Join(",", settings.tabs.Where(x => x.IsOpen).Select(x => x.Kind)));
-        // 改一项不保存，切回原版再切过来，修改应当还在；按“不保存，关闭”再打开才恢复。
-        var box = (Dalamud.Interface.Internal.Windows.Settings.Widgets.SettingsEntry<bool>)settings.tabs[0].Entries.First(x => x is Dalamud.Interface.Internal.Windows.Settings.Widgets.SettingsEntry<bool>);
-        var before = box.Value; Tap(box.Name.ToString()!); var changed = box.Value;
-        core.Detach(); Idle(); var kept = box.Value; core.Update(true); Idle();
-        Console.WriteLine($"复选框点击 {before}->{changed}，换回原版后 {kept}，再换过来 {box.Value}");
-        Click(1000, 713); Console.WriteLine("点“不保存，关闭”后窗口打开: " + settings.IsOpen); settings.IsOpen = true; Idle(); Console.WriteLine("重新打开后复选框恢复: " + (box.Value == before));
-        settings.Size = new(752, 610); Idle(); Shot("边界-设置最小窗口");
-        settings.IsOpen = false; Idle(); settings.IsOpen = true; Idle();
-        Console.WriteLine("设置关闭再打开后，打开的分类数: " + settings.tabs.Count(x => x.IsOpen));
+        SettingsScenario(settings, core);
     }
 
     private static void Services(ImFontPtr iconFont, string assets, Func<int, Wrap> gameIcon)
@@ -1195,14 +1201,14 @@ internal static unsafe partial class CoreWork
         Service<DtrBar>.Provide(bar);
         var ui = Blank<DalamudInterface>(); system = new("DalamudCore"); Set(ui, "WindowSystem", system);
         Service<DalamudInterface>.Provide(ui);
-        var installer = new PluginInstallerWindow(images, config); var settings = new SettingsWindow();
+        var installer = new PluginInstallerWindow(images, config); var settings = MakeSettings(config, images);
         Set(ui, "pluginWindow", installer); Set(ui, "settingsWindow", settings);
         system.AddWindow(installer); system.AddWindow(settings);
         var console = new ConsoleWindow(config); Set(ui, "consoleWindow", console); system.AddWindow(console);
         config.SavedStyles = [Compat.Copy(Dalamud.Interface.Style.StyleModelV1.DalamudStandard), Compat.Copy(Dalamud.Interface.Style.StyleModelV1.DalamudClassic), Compat.Copy(Dalamud.Interface.Style.StyleModelV1.DalamudHazy)]; config.ChosenStyle = config.SavedStyles[0].Name; config.CharacterStyleAssignments = [];
         var data = new Dalamud.Interface.Internal.Windows.Data.DataWindow(system); Set(ui, "dataWindow", data); system.AddWindow(data);
         var stat = new PluginStatWindow(); Set(ui, "pluginStatWindow", stat); system.AddWindow(stat);
-        var editor = new Dalamud.Interface.Internal.Windows.StyleEditor.StyleEditorWindow { IsOpen = false }; Set(ui, "styleEditorWindow", editor); system.AddWindow(editor);
+        var editor = MakeEditor(config); editor.IsOpen = false; Set(ui, "styleEditorWindow", editor); system.AddWindow(editor);
         var title = TitleMenu(config, gameIcon); Set(ui, "titleScreenMenuWindow", title); system.AddWindow(title);
         probe = new Probe(installer); SpinWait.SpinUntil(() => probe.Attached, 3000);
     }

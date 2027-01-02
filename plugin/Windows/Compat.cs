@@ -7,7 +7,6 @@ using Dalamud.Interface;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Internal.Windows;
 using Dalamud.Interface.Internal.Windows.PluginInstaller;
-using Dalamud.Interface.Internal.Windows.Settings;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility.Raii;
@@ -18,14 +17,30 @@ using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace EorzeaUi.Windows;
 
-// 国服卫月和国际服卫月内部不一样的地方收在这里；插件安装器差得太多，国服托管卫月自己的窗口（Hosted），国际服由我们重排（Windows/Global）。其他文件不分版本。
+// 国服卫月和国际服卫月内部不一样的地方收在这里；插件安装器、设置和样式编辑器差得太多，国服托管卫月自己的窗口（Hosted），国际服由我们重排（Windows/Global）。
+// 只有一边用的放在 Windows/Chinese 和 Windows/Global，其他文件不分版本。
 // 同一份源码按两边各编译一次（GLOBAL 是国际服），由编译器逐个核对用到的内部成员；运行时由 loader 选对应的那份。
 internal static class Compat
 {
 #if GLOBAL
     // 国际服的安装器还是老排版，由我们重新排
-    public static (IWindow Window, Action Draw, Action? Restore) Installer(DalamudInterface ui, InstallerKit kit)
-        => (ui.pluginWindow, new InstallerView(new GlobalInstaller(ui.pluginWindow), kit).Draw, null);
+    public static Replacement Installer(DalamudInterface ui, InstallerKit kit) => new(ui.pluginWindow, new InstallerView(new GlobalInstaller(ui.pluginWindow), kit).Draw);
+
+    public static Replacement Settings(DalamudInterface ui, InstallerKit kit)
+    {
+        var view = new SettingsView(ui.settingsWindow, new(kit.Art), kit.Quick);
+        return new(ui.settingsWindow, view.Draw) { Closing = kit.Quick.StopRecording, Busy = () => kit.Quick.KeepOpen, ShowSearchPage = view.ShowSearchPage };
+    }
+
+    public static Replacement? StyleEditor(DalamudInterface ui, InstallerKit kit)
+    {
+        var editor = new StyleEditorView(ui.styleEditorWindow, new(kit.Art));
+        return new(ui.styleEditorWindow, editor.Draw) { Closing = editor.Closing };
+    }
+
+    // 说明里要写清楚从哪里点开快捷搜索、以后到哪里再看
+    public static string SearchEntrance => T("也可以点插件安装器、卫月设置左上角的“快捷搜索”");
+    public static string GuideEntrance => T("以后想再看，在“卫月设置 → 快捷搜索”里");
 
     // 国际服的仓库和自动更新在设置里管理，下面的 Unlisted 里有
     public static IEnumerable<(string Title, string Keywords, Action Open)> InstallerPages(DalamudInterface ui) => [];
@@ -53,37 +68,34 @@ internal static class Compat
     public static void RefreshTitleFont(TitleScreenMenuWindow window) { }
     public static void TitleCursor(TitleScreenMenuWindow window, bool hovered) => Service<InterfaceManager>.Get().OverrideGameCursor = !hovered;
 
-    // 只有中文起了短名称，其他语言用卫月自己的
-    public static string ShortName(SettingsTab tab) => Code != "zh" ? tab.Title : tab.Kind switch
-    {
-        SettingsOpenKind.General => "常规", SettingsOpenKind.LookAndFeel => "外观", SettingsOpenKind.AutoUpdates => "更新", SettingsOpenKind.ServerInfoBar => "信息栏",
-        SettingsOpenKind.Badge => "徽章", SettingsOpenKind.Experimental => "实验", SettingsOpenKind.About => "关于", _ => tab.Title,
-    };
-
-    // 卫月直接画在设置页上、不在设置清单里的几项
-    public static readonly (string Title, SettingsOpenKind Kind, string Part, string Keywords)[] Unlisted =
-    [
-        ("字体和界面大小", SettingsOpenKind.LookAndFeel, "", "字号 缩放 放大 缩小 font scale"),
-        ("插件自动更新", SettingsOpenKind.AutoUpdates, "", "auto update"),
-        ("插件仓库", SettingsOpenKind.Experimental, "", "第三方 添加 网址 库 repo"),
-        ("本地插件", SettingsOpenKind.Experimental, "", "开发版 路径 dev"),
-    ];
 #else
-    // 国服的安装器几天就改一次内部结构，所以画面直接用它自己的，只换画法。
+    // 国服的窗口几天就改一次内部结构，所以画面直接用它自己的，只换画法。
     // 窗口按标题里的固定代号去找，用的都是公开接口，它的类怎么改名、怎么拆都接得上
-    public static (IWindow Window, Action Draw, Action? Restore) Installer(DalamudInterface ui, InstallerKit kit)
+    public static Replacement Installer(DalamudInterface ui, InstallerKit kit) => Hosted(ui, kit, InstallerId);
+    public static Replacement Settings(DalamudInterface ui, InstallerKit kit) => Hosted(ui, kit, "###XlSettings2");
+
+    // 编辑样式时皮肤会整个让开，看到的本来就是他自己的画面，没有要换的
+    public static Replacement? StyleEditor(DalamudInterface ui, InstallerKit kit) => null;
+
+    private const string InstallerId = "###XlPluginInstaller";
+
+    private static Replacement Hosted(DalamudInterface ui, InstallerKit kit, string id)
     {
-        var window = ui.WindowSystem.Windows.First(x => x.WindowName.Contains("###XlPluginInstaller"));
+        var window = ui.WindowSystem.Windows.First(x => x.WindowName.Contains(id));
         var button = kit.Quick.TitleButton();
         window.TitleBarButtons.Add(button);
-        return (window, kit.Host.Wrap(window), () => window.TitleBarButtons.Remove(button));
+        return new(window, kit.Host.Wrap(window)) { Restore = () => window.TitleBarButtons.Remove(button) };
     }
+
+    // 说明里要写清楚从哪里点开快捷搜索、以后到哪里再看
+    public static string SearchEntrance => T("也可以点插件安装器、卫月设置标题栏上的放大镜");
+    public static string GuideEntrance => T("以后想再看，输入 /ffui config");
 
     // 国服把仓库、方案、自动更新都搬进了安装器，搜到后直接打开那一页。
     // 这几个方法不是公开接口，按名字去找：他改了名，快捷搜索里少一条，其余照常
     public static IEnumerable<(string Title, string Keywords, Action Open)> InstallerPages(DalamudInterface ui)
     {
-        var window = ui.WindowSystem.Windows.Select(Inner).First(x => x.WindowName.Contains("###XlPluginInstaller"));
+        var window = ui.WindowSystem.Windows.Select(Inner).First(x => x.WindowName.Contains(InstallerId));
         (string Title, string Keywords, string Method, string? Tab)[] pages =
         [
             ("插件仓库", "第三方 添加 网址 库 repo", "OpenToRepositories", null),
@@ -133,14 +145,5 @@ internal static class Compat
         window.fontRebuildPending = false;
         if (window.myFontHandle.IsValueCreated) window.privateAtlas.BuildFontsAsync();
     }
-
-    // 侧栏里统一用两个字，与“常规”“插件”一样长
-    public static string ShortName(SettingsTab tab) => Code != "zh" ? tab.Title : tab.Kind switch { SettingsOpenKind.LookAndFeel => "外观", SettingsOpenKind.Experimental => "实验", SettingsOpenKind.Tooltips => "提示框", _ => tab.Title };
-
-    // 这几项是卫月直接画在页面上的，不在它的设置清单里，光靠清单搜不到，偏偏又最常用
-    public static readonly (string Title, SettingsOpenKind Kind, string Part, string Keywords)[] Unlisted =
-    [
-        ("字体和界面大小", SettingsOpenKind.LookAndFeel, "", "字号 缩放 放大 缩小 font scale"),
-    ];
 #endif
 }

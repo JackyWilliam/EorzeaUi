@@ -23,6 +23,7 @@ internal sealed class OptionsWindow : Window
         QuickSearch.Note(T("包括控件皮肤和重新排版的窗口。也可以输入 /ffui 开关。"));
         ImGui.Separator();
         quick.Keys();
+        quick.GuideButton();
         ImGui.Separator();
         QuickSearch.Author();
     }

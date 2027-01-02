@@ -38,7 +38,7 @@ internal static unsafe partial class CoreWork
         probe.Break(false);
         mine.Update(true);
         Idle(4);
-        Console.WriteLine($"一直失败后换回: 还换着={Ours()}（应为 False），报告 {told} 次，其余仍是新排版的窗口 {Others()} 个（应为 6）");
+        Console.WriteLine($"一直失败后换回: 还换着={Ours()}（应为 False），报告 {told} 次，其余仍是换过的窗口 {Others()} 个（应为 5）");
         mine.Update(false);
         Console.WriteLine($"关掉后标题栏按钮也收回={installer.TitleBarButtons.Count == 0}（应为 True）");
 

@@ -20,8 +20,9 @@
     <!-- 各语言的界面文字 -->
     <EmbeddedResource Include="lang\*.json" LogicalName="lang.%(Filename).json" />
     <Using Include="EorzeaUi.Lang" Static="true" />
-    <!-- 国际服的插件安装器由我们重新排版；国服的直接用卫月自己的窗口，只换画法 -->
+    <!-- 国际服的插件安装器、设置和样式编辑器由我们重新排版；国服的直接用卫月自己的窗口，只换画法 -->
     <Compile Remove="Windows\Global\**" Condition="'$(Edition)' != 'Global'" />
+    <Compile Remove="Windows\Chinese\**" Condition="'$(Edition)' == 'Global'" />
   </ItemGroup>
   <!-- 编译时换成内部成员可见的 Dalamud 引用（由 publicize 生成，不进安装包）；运行时仍是 Dalamud 自己的程序集。 -->
   <Target Name="UseInternalReference" AfterTargets="ResolveAssemblyReferences">

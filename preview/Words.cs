@@ -98,9 +98,7 @@ internal static unsafe partial class CoreWork
 
         InstallerWords(installer);
 
-        settings.Position = new(20, 20); settings.Size = new(940, 680); settings.IsOpen = true; Idle(6);
-        foreach (var tab in settings.tabs.Where(x => x.Kind.ToString() != "About")) { settings.setActiveTab = tab; Idle(6); Look("设置-" + tab.Kind); Wide(tab.Kind.ToString()); } // “关于”要读游戏状态，离线打不开
-        core.ShowSearchPage(); Idle(6); Look("设置-快捷搜索"); settings.Size = new(752, 610); Idle(6); Look("设置-最小"); Wide("快捷搜索"); settings.IsOpen = false;
+        SettingsWords(settings, core);
 
         guide.IsOpen = true; Idle(6); Look("说明"); guide.IsOpen = false; panel.IsOpen = true; panel.Position = new(300, 200); Idle(6); Look("本插件设置"); panel.IsOpen = false; Idle(6);
 
@@ -124,12 +122,7 @@ internal static unsafe partial class CoreWork
         log.showFilterToolbar = true; log.pluginFilters.Add(new() { Source = "Sample4", Level = Serilog.Events.LogEventLevel.Debug }); log.FrameworkOnUpdate(null!); Idle(6); Look("日志-筛选");
         Tap(T("设置")); Look("日志-设置"); Click(900, 700); log.Size = new(500, 400); Idle(6); Look("日志-最小"); log.pluginFilters.Clear(); log.showFilterToolbar = false; log.IsOpen = false; Idle();
 
-        var editor = ui.styleEditorWindow; var saved = config.SavedStyles!; hooks.Enabled = false; saved.First(x => x.Name == config.ChosenStyle).Apply();
-        editor.Position = new(60, 20); editor.Size = new(1040, 740); editor.SizeCondition = ImGuiCond.Always; editor.IsOpen = true; Idle(8); Look("样式-自带"); Tap(T("复制一份"));
-        for (var page = 0; page < 5; page++) { Look("样式-颜色" + page); for (var i = 0; i < 9; i++) { io.AddMouseWheelEvent(0, -1); Frame(new(700, 400)); } }
-        Tap(T("尺寸")); for (var page = 0; page < 3; page++) { Look("样式-尺寸" + page); for (var i = 0; i < 9; i++) { io.AddMouseWheelEvent(0, -1); Frame(new(700, 400)); } }
-        Tap(T("毛玻璃")); Look("样式-毛玻璃"); Tap(T("角色")); Look("样式-角色");
-        Tap(T("重命名")); Look("样式-重命名"); Tap(T("取消")); Tap(T("删除")); Look("样式-删除"); Tap(T("删除"), -1); editor.Size = new(890, 560); Idle(6); Look("样式-最小"); editor.IsOpen = false; Idle(); skin.Apply(); hooks.Enabled = true; Idle(3);
+        StyleWords(ui, hooks, skin);
 
         // 开着窗口时换语言：标题要跟着变，画面不能出错
         guide.IsOpen = true; Idle(6); var titles = new HashSet<string>();

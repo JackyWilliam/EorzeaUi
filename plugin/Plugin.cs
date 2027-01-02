@@ -82,14 +82,14 @@ public sealed class Plugin : IDalamudPlugin
         var art = new GameArt(textures.Find);
         wardrobe = new(art, GameThemes.Light);
         var quick = new QuickSearch(options, hotkey, art, OpenSearch, () => guide!.IsOpen = true, Save);
-        // 改键放在卫月设置里；皮肤关着时设置窗口是原版的，没有那一页，就打开插件自己的小窗口
+        // 改键放在卫月设置里；设置窗口用的是卫月自己的画面时没有那一页，就打开插件自己的小窗口
         void ChangeKey() { if (!windows!.ShowSearchPage()) OpenPanel(); }
         // 搜索输入框的大字。把普通字号放大会发虚，所以单独准备一份；没准备好时 Push 会自动用普通字体。
         large = plugin.UiBuilder.FontAtlas.NewDelegateFontHandle(build => build.OnPreBuild(kit => kit.AddDalamudDefaultFont(SearchBox.InputSize)));
-        search = new(options, new(plugin), art, OpenPanel, ChangeKey, large.Push, Save); panel = new(options, quick, Save);
+        search = new(options, new(new(plugin), OpenPanel, ChangeKey), art, large.Push, Save); panel = new(options, quick, Save);
         guide = new(options, art, OpenSearch, ChangeKey, Save);
         own.AddWindow(search); own.AddWindow(panel); own.AddWindow(guide);
-        var host = new HostSkin(FindCimgui, art, large.Push, exception => log.Warning(exception, T("插件安装器换画法出错，先用卫月原来的样子")));
+        var host = new HostSkin(FindCimgui, art, large.Push, exception => log.Warning(exception, T("窗口换画法出错，先用卫月原来的样子")));
         windows = new(new(art, quick, options, host, new(large.Push), Save), exception =>
         {
             log.Error(exception, T("新窗口出错，已换回原版"));
@@ -143,10 +143,9 @@ public sealed class Plugin : IDalamudPlugin
         }
         // 手动关掉过一次就算处理过那次错误，再打开时重新尝试
         if (!options.Skin) halted = false;
-        // 样式编辑器按当前 ImGui 样式保存。皮肤开着时点保存会把皮肤颜色写进用户自己的预设，所以编辑期间先让开。
         var on = options.Skin && !halted;
         Follow();
-        var show = on && textures.Worn is not null && !IsOpen("Dalamud 样式编辑器") && !IsOpen("Dalamud Style Editor");
+        var show = on && textures.Worn is not null && !StyleEditing.Active;
         windows.Update(on);
         if (show) Dress(); else Restore();
         if (!options.GuideSeen && !guided && show == on && Free()) { guided = true; guide.IsOpen = true; }
@@ -184,12 +183,6 @@ public sealed class Plugin : IDalamudPlugin
             wardrobe.Apply();
         }
         hooks.Enabled = true;
-    }
-
-    private static bool IsOpen(string title)
-    {
-        var window = ImGuiP.FindWindowByName(title);
-        return !window.IsNull && window.WasActive;
     }
 
     private void Restore()

@@ -5,11 +5,14 @@ using Dalamud.Interface.Colors;
 
 namespace EorzeaUi.Hosted;
 
-// 国服安装器把用到的颜色按用途起了名字（Selected 选中、Control 输入框、Sunken 侧栏……），画什么都从里面取。
+// 国服卫月的新窗口把用到的颜色按用途起了名字（Selected 选中、Control 输入框、Sunken 侧栏……），画什么都从里面取。
 // 所以看颜色就知道画的是哪种东西。这里按名字读出来；他以后加颜色、改数值都不要紧，改了名字的那一种就照原样画。
 internal sealed class HostPalette
 {
-    private const string Theme = "Dalamud.Interface.Internal.Windows.PluginInstaller.Design.InstallerTheme";
+    // 放颜色的那个类搬过家、改过名（InstallerTheme 变成了 UITheme），所以不按类名找，看它里面有没有这几种颜色
+    private static readonly string[] Marks = ["Selected", "Control", "Sunken", "AccentFill"];
+
+    private const BindingFlags Shared = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
     // 安装器的强调色都从这个蓝色推出来。外面的插件不能改它，所以也按名字去找，找不到就保持蓝色
     private static readonly PropertyInfo? Blue = typeof(ImGuiColors).GetProperty("TankBlue") is { } blue && blue.GetSetMethod(true) is not null ? blue : null;
@@ -19,11 +22,26 @@ internal sealed class HostPalette
 
     public HostPalette()
     {
-        var theme = typeof(ImGuiColors).Assembly.GetType(Theme);
-        if (theme is null) return;
-        foreach (var property in theme.GetProperties(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+        foreach (var property in Theme()?.GetProperties(Shared) ?? [])
         {
             if (property.PropertyType == typeof(Vector4) && property.CanRead) named[property.Name] = property;
+        }
+    }
+
+    // 静态类在运行时既是抽象的又是密封的，先按这个筛，不必把卫月的两千多个类都翻一遍
+    private static Type? Theme() => Types().Where(x => x is { IsAbstract: true, IsSealed: true })
+        .FirstOrDefault(x => Marks.All(name => x.GetProperty(name, Shared)?.PropertyType == typeof(Vector4)));
+
+    // 有一个类读不出来就会整个报错。这里在插件加载时就要跑，不能因此连插件都装不上，读得出来的照用
+    private static IEnumerable<Type> Types()
+    {
+        try
+        {
+            return typeof(ImGuiColors).Assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            return exception.Types.OfType<Type>();
         }
     }
 

@@ -9,13 +9,12 @@ namespace EorzeaUi.Windows;
 internal sealed class CoreWindows(InstallerKit kit, Action<Exception> report)
 {
     private WindowSystem? system;
-    private SettingsView? settings;
     private readonly List<Swapped> swapped = [];
     private readonly HashSet<IWindow> failed = [];
     private bool broken;
     private static string? shared;
 
-    private sealed record Swapped(IWindow Original, RelayWindow Relay, Action? Restore);
+    private sealed record Swapped(Replacement Source, RelayWindow Relay);
 
     // 换回原版后不自动重试：连着失败多半是卫月更新后内部结构变了，反复重试只会反复报错。关掉皮肤再打开算重新来过，不用重启游戏。
     public void Update(bool show)
@@ -39,34 +38,34 @@ internal sealed class CoreWindows(InstallerKit kit, Action<Exception> report)
         if (Service<DalamudInterface>.GetNullable() is not { } ui) return;
         system = ui.WindowSystem;
         var errors = new List<Exception>();
-        foreach (var replace in (Action<DalamudInterface>[])[ReplaceInstaller, ReplaceSettings, ReplaceConsole, ReplaceTitleMenu, ReplaceData, ReplaceStats, ReplaceStyleEditor])
-            try { replace(ui); } catch (Exception exception) { errors.Add(exception); }
+        foreach (var make in (Func<DalamudInterface, Replacement?>[])[Installer, Settings, Console, TitleMenu, Data, Stats, StyleEditor])
+        {
+            try
+            {
+                if (make(ui) is { } replacement) Swap(replacement);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
         if (errors.Count > 0) report(errors.Count == 1 ? errors[0] : new AggregateException(errors));
     }
 
-    private void ReplaceInstaller(DalamudInterface ui)
-    {
-        var (window, draw, restore) = Compat.Installer(ui, kit);
-        Swap(window, draw, restore: restore);
-    }
+    private Replacement Installer(DalamudInterface ui) => Compat.Installer(ui, kit);
 
-    private void ReplaceSettings(DalamudInterface ui)
-    {
-        var view = new SettingsView(ui.settingsWindow, new(kit.Art), kit.Quick);
-        Swap(ui.settingsWindow, view.Draw, kit.Quick.StopRecording, busy: () => kit.Quick.KeepOpen, restore: () => settings = null);
-        settings = view;
-    }
+    private Replacement Settings(DalamudInterface ui) => Compat.Settings(ui, kit);
 
-    private void ReplaceConsole(DalamudInterface ui) => Swap(ui.consoleWindow, new ConsoleView(ui.consoleWindow).Draw);
-    private void ReplaceTitleMenu(DalamudInterface ui) => Swap(ui.titleScreenMenuWindow, new TitleMenuView(ui.titleScreenMenuWindow, kit.Art).Draw);
-    private void ReplaceData(DalamudInterface ui) => Swap(ui.dataWindow, new DataView(ui.dataWindow, new(kit.Art)).Draw, restore: Enlarge(ui.dataWindow));
-    private void ReplaceStats(DalamudInterface ui) => Swap(ui.pluginStatWindow, new StatView(ui.pluginStatWindow).Draw, title: () => T("插件性能"));
+    private static Replacement Console(DalamudInterface ui) => new(ui.consoleWindow, new ConsoleView(ui.consoleWindow).Draw);
 
-    private void ReplaceStyleEditor(DalamudInterface ui)
-    {
-        var editor = new StyleEditorView(ui.styleEditorWindow, new(kit.Art));
-        Swap(ui.styleEditorWindow, editor.Draw, editor.Closing);
-    }
+    private Replacement TitleMenu(DalamudInterface ui) => new(ui.titleScreenMenuWindow, new TitleMenuView(ui.titleScreenMenuWindow, kit.Art).Draw);
+
+    private Replacement Data(DalamudInterface ui) => new(ui.dataWindow, new DataView(ui.dataWindow, new(kit.Art)).Draw) { Restore = Enlarge(ui.dataWindow) };
+
+    private static Replacement Stats(DalamudInterface ui) => new(ui.pluginStatWindow, new StatView(ui.pluginStatWindow).Draw) { Title = () => T("插件性能") };
+
+    private Replacement? StyleEditor(DalamudInterface ui) => Compat.StyleEditor(ui, kit);
 
     // 是不是卫月更新后内部成员对不上。这种错重试没有用，要等 FFUI 更新
     internal static bool Outdated(Exception exception) => exception is TypeLoadException or MissingMemberException || exception is AggregateException many && many.InnerExceptions.Any(Outdated);
@@ -89,11 +88,12 @@ internal sealed class CoreWindows(InstallerKit kit, Action<Exception> report)
         return () => { window.Size = size; window.SizeConstraints = limits; };
     }
 
-    private void Swap(IWindow original, Action draw, Action? closing = null, Func<string>? title = null, Func<bool>? busy = null, Action? restore = null)
+    private void Swap(Replacement source)
     {
-        var relay = new RelayWindow(original, draw, exception => Fail(original, exception), closing, title, busy);
-        Exchange(original, relay);
-        swapped.Add(new(original, relay, restore));
+        var window = source.Window;
+        var relay = new RelayWindow(window, source.Draw, exception => Fail(window, exception), source.Closing, source.Title, source.Busy);
+        Exchange(window, relay);
+        swapped.Add(new(source, relay));
     }
 
     // 窗口外壳靠“上一帧是否打开”判断要不要走打开流程。新外壳要接着旧的记录，否则切换时已打开的设置窗口会重新读配置，丢掉还没保存的修改。
@@ -106,25 +106,26 @@ internal sealed class CoreWindows(InstallerKit kit, Action<Exception> report)
     }
 
     private void Fail(IWindow window, Exception exception) { if (failed.Add(window)) report(exception); }
-    private bool Failed(Swapped item) => failed.Contains(item.Original);
+    private bool Failed(Swapped item) => failed.Contains(item.Source.Window);
 
     private void Return(Predicate<Swapped> which)
     {
         foreach (var item in swapped.FindAll(which))
         {
-            if (system!.Windows.Contains(item.Relay)) Exchange(item.Relay, item.Original);
-            item.Restore?.Invoke();
+            if (system!.Windows.Contains(item.Relay)) Exchange(item.Relay, item.Source.Window);
+            item.Source.Restore?.Invoke();
         }
         swapped.RemoveAll(which);
     }
 
     public void Detach() { Return(_ => true); system = null; }
 
-    // 打开卫月设置里的“快捷搜索”页。窗口还是原版时没有这一页，返回 false。
+    // 打开卫月设置里的“快捷搜索”页。窗口还是原版，或者用的就是他自己的画面时，没有这一页，返回 false。
     public bool ShowSearchPage()
     {
-        if (settings is null || Service<DalamudInterface>.GetNullable() is not { } ui) return false;
-        settings.ShowSearchPage(); ui.OpenSettings();
+        if (swapped.Find(x => x.Source.ShowSearchPage is not null) is not { } found || Service<DalamudInterface>.GetNullable() is not { } ui) return false;
+        found.Source.ShowSearchPage!();
+        ui.OpenSettings();
         return true;
     }
 }

@@ -7,12 +7,11 @@ using Dalamud.Interface;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Internal.Windows;
-using Dalamud.Interface.Internal.Windows.Settings;
-using Dalamud.Interface.Internal.Windows.Settings.Widgets;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Internal;
+using Serilog;
 using Dalamud.Plugin.Internal.Types;
 
 namespace EorzeaUi.Windows;
@@ -30,21 +29,13 @@ internal sealed class SearchBox : Window
     private static string Head(int group) => T(Groups[group]);
     private static readonly string[] Groups = ["DACT", "卫月", "插件", "DACT 设置", "卫月设置", "聊天命令"];
 
-    // Get 和 Set 有值的是开关，选中后直接切换，不离开搜索框。Set 返回是否真的切换成功。
-    // Icon 不填就用这一组的图标；Owner 有值时用那个插件自己的图标。Keywords 是名称的别的叫法，Notes 是整段说明，后者碰上了只算相关。
-    internal sealed record Entry(int Group, string Title, string Where, string Keywords, Action Open, Func<bool>? Get = null, Func<bool, bool>? Set = null, FontAwesomeIcon Icon = FontAwesomeIcon.None, LocalPlugin? Owner = null, string Notes = "")
-    {
-        public string Key => Group + "\n" + Title;
-        public FontAwesomeIcon Mark => Icon != FontAwesomeIcon.None ? Icon : Group switch { 3 or 4 => FontAwesomeIcon.Cog, 5 => FontAwesomeIcon.Comment, 2 => FontAwesomeIcon.BoxOpen, _ => FontAwesomeIcon.ChevronRight };
-    }
-
     private readonly Options options;
-    private readonly DactSearch dact;
+    private readonly SearchCatalog catalog;
     private readonly GameArt art;
-    private readonly Action openOptions, openKeys, save;
+    private readonly Action save;
     private readonly Func<IDisposable?> large;
-    private List<(Entry Entry, Matcher Matcher)> index = [];
-    private List<Entry> results = [];
+    private List<(SearchEntry Entry, Matcher Matcher)> index = [];
+    private List<SearchEntry> results = [];
     // 每条结果归在哪个小标题下，和 results 一一对应
     private List<string> heads = [];
     // 打开搜索框那一刻的“最近用过”
@@ -65,17 +56,19 @@ internal sealed class SearchBox : Window
     // 每个开关圆点滑到的位置
     private readonly Dictionary<string, float> knobs = [];
 
-    public SearchBox(Options options, DactSearch dact, GameArt art, Action openOptions, Action openKeys, Func<IDisposable?> large, Action save) : base("快捷搜索###EorzeaUiSearch", Look)
+    public SearchBox(Options options, SearchCatalog catalog, GameArt art, Func<IDisposable?> large, Action save) : base("快捷搜索###EorzeaUiSearch", Look)
     {
         // 用完就走的小窗口：Esc、再按一次快捷键、点旁边都能关，不需要叉
         ShowCloseButton = false;
-        this.options = options; this.dact = dact; this.art = art; this.openOptions = openOptions; this.openKeys = openKeys; this.large = large; this.save = save;
+        this.options = options; this.catalog = catalog; this.art = art; this.large = large; this.save = save;
         AllowPinning = false; AllowClickthrough = false; RespectCloseHotkey = true;
         // 开关动画自己做。卫月自带的淡入淡出更快，两套叠在一起会一顿一顿的；背景模糊是按原位置画的，缩放时会错开。
         DisableFadeInFadeOut = true; AllowBackgroundBlur = false;
     }
 
-    internal IReadOnlyList<Entry> Results => results;
+    internal IReadOnlyList<SearchEntry> Results => results;
+    // 这次打开时收集到的全部
+    internal IEnumerable<SearchEntry> Every => index.Select(item => item.Entry);
     internal IReadOnlyList<string> Heads => heads;
 
     public void ToggleSearch()
@@ -99,7 +92,7 @@ internal sealed class SearchBox : Window
     internal void Find(string text)
     {
         query = text; selected = 0; notice = ""; bar = -1; scroll = 0; results = []; heads = [];
-        void Add(string head, IEnumerable<Entry> entries) { foreach (var entry in entries) { results.Add(entry); heads.Add(head); } }
+        void Add(string head, IEnumerable<SearchEntry> entries) { foreach (var entry in entries) { results.Add(entry); heads.Add(head); } }
         text = text.Trim();
         if (text.Length == 0)
         {
@@ -119,18 +112,18 @@ internal sealed class SearchBox : Window
     }
 
     // 最近用过的往前排一点，但盖不过名称完全相同的
-    private float Score(Entry entry, float score)
+    private float Score(SearchEntry entry, float score)
         => score is >= 48 and < 95 && recent.IndexOf(entry.Key) is >= 0 and < 10 and var place ? Math.Min(95, score + 10 - place) : score;
 
     // 打出完整的命令和参数时，原样执行这一句
-    private static Entry? Typed(string text)
+    private static SearchEntry? Typed(string text)
     {
         var gap = text.IndexOf(' '); var commands = Service<CommandManager>.Get();
         return text[0] == '/' && gap > 0 && commands.Commands.ContainsKey(text[..gap]) ? new(5, text, T("执行这条命令"), "", () => commands.ProcessCommand(text)) : null;
     }
 
     // 只记在设置文件里，下次打开时才影响排序，免得切换开关后列表当场变样
-    private void Remember(Entry entry)
+    private void Remember(SearchEntry entry)
     {
         if (!index.Exists(item => item.Entry.Key == entry.Key)) return;
         options.Recent.Remove(entry.Key); options.Recent.Insert(0, entry.Key);
@@ -138,115 +131,32 @@ internal sealed class SearchBox : Window
         save();
     }
 
+    // 有的条目点开时才会用到卫月的内部方法，那一处对不上就会出错。留在搜索框里说清楚，不让整个框变成报错画面
+    private void Launch(SearchEntry entry)
+    {
+        Close();
+        try
+        {
+            entry.Open();
+        }
+        catch (Exception exception)
+        {
+            Log.Error(exception, T("快捷搜索打不开"));
+            closing = false;
+            focus = true;
+            notice = F($"“{entry.Title}”打不开，可能是卫月更新后对不上了");
+        }
+    }
+
     // 切换一个开关可能带动别的（比如 DACT 的精简模式会关掉悬浮窗），所以整份重新收集，停在原来那一行。
-    private void Toggle(Entry entry)
+    private void Toggle(SearchEntry entry)
     {
         var done = entry.Set!(!entry.Get!()); var row = selected;
         Gather(); Find(query); selected = results.FindIndex(item => item.Key == entry.Key) is >= 0 and var same ? same : row; scroll = -1;
         if (!done) notice = F($"“{entry.Title}”没有切换成功，DACT 的解析器可能没在运行");
     }
 
-    private void Gather() => index = [.. Collect().Select(entry => (entry, new Matcher(entry.Title, entry.Keywords, $"{entry.Where} {entry.Notes}")))];
-
-    private IEnumerable<Entry> Collect()
-    {
-        CoreWindows.ShareTranslations();
-        var ui = Service<DalamudInterface>.Get(); var manager = Service<PluginManager>.Get(); var commands = Service<CommandManager>.Get();
-        return [.. Dact(commands), .. Pages(ui), .. Plugins(ui, manager), .. Settings(ui), .. Commands(commands, manager)];
-    }
-
-    // 功能走 DACT 公开的聊天命令，各版本都有；页面、设置和单个悬浮窗走它的搜索接口，旧版没有就只剩命令。
-    // 没装或没启用时命令不存在，整组不出现。
-    private IEnumerable<Entry> Dact(CommandManager commands)
-    {
-        const string command = "/actcompat";
-        if (!commands.Commands.ContainsKey(command)) return [];
-        var shared = dact.List(); var owner = Service<PluginManager>.Get().InstalledPlugins.FirstOrDefault(plugin => plugin.InternalName == "DalamudActCompat" && plugin.IsLoaded);
-        // 最后一列为 true 的，接口里有同样的页面或开关，接口可用时就不再重复列出。
-        return new (string Title, string Where, string Verb, string Keywords, bool Shared)[]
-        {
-            ("控制中心", "打开 DACT 主窗口", "on", "主页 设置 control center", false),
-            ("战斗统计悬浮窗", "显示秒伤榜单", "meter", "dps meter", false),
-            ("战斗详情", "查看当前战斗的详细数据", "detail", "技能 detail", false),
-            ("战斗记录", "查看过去的战斗", "history", "历史 history", true),
-            ("日志文件", "查看和管理战斗日志", "logs", "log fflogs", true),
-            ("日志导入与回放", "导入日志重新统计", "replay", "import replay", false),
-            ("Cactbot", "打开 Cactbot 悬浮窗", "cactbot", "时间轴 触发器 raidboss", false),
-            ("网页悬浮窗", "打开当前选中的悬浮窗", "overlay", "overlay html", true),
-            ("声音与播报", "语音和提示音设置", "audio", "tts 音频 语音", true),
-            ("运行状态", "查看解析和扩展是否正常", "status", "状态 排查", false),
-            ("清空当前战斗", "重新开始统计，已保存的记录不受影响", "clear", "重置 clear", false),
-            ("精简模式", "切换：只保留战斗统计", "simple", "simple", true),
-        }.Where(x => !x.Shared || shared.Count == 0).Select(x => new Entry(0, T(x.Title), T(x.Where), $"dact act {x.Title} {x.Keywords}", () => commands.ProcessCommand($"{command} {x.Verb}"), Owner: owner))
-            .Concat(shared.Select(x => new Entry(x.Group == 1 ? 0 : 3, x.Title, x.Group == 1 ? T("DACT 页面") : x.Where, "dact act " + x.Keywords,
-                () => dact.Open(x.Id), x.On is { } on ? () => on : null, x.On is null ? null : value => dact.Set(x.Id, value), Owner: owner)));
-    }
-
-    private IEnumerable<Entry> Pages(DalamudInterface ui)
-    {
-        Entry Page(string title, string where, string keywords, Action open, FontAwesomeIcon icon = FontAwesomeIcon.Cog) => new(1, T(title), T(where), keywords, open, Icon: icon);
-        yield return Page("所有插件", "插件安装器", "安装 下载 plugin installer", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.AllPlugins), FontAwesomeIcon.BoxOpen);
-        yield return Page("已安装插件", "插件安装器", "管理 停用 删除 installed", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins), FontAwesomeIcon.Check);
-        yield return Page("可更新插件", "插件安装器", "更新 update", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.UpdateablePlugins), FontAwesomeIcon.Download);
-        yield return Page("更新日志", "插件安装器", "changelog", () => ui.OpenPluginInstallerTo(PluginInstallerOpenKind.Changelogs), FontAwesomeIcon.FileAlt);
-        foreach (var (title, keywords, open) in Compat.InstallerPages(ui)) yield return Page(title, "插件安装器", keywords, open, FontAwesomeIcon.BoxOpen);
-        yield return Page("卫月设置", "打开设置窗口", "选项 settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettings(); });
-        foreach (var tab in ui.settingsWindow.tabs) yield return Page(Compat.ShortName(tab), "卫月设置", tab.Title + " settings", () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(tab.Kind); }); // 留着上次的搜索词会一直停在搜索结果上
-        yield return Page("日志窗口", "查看卫月和插件的日志", "log console 报错", () => ui.OpenLogWindow(), FontAwesomeIcon.FileAlt);
-        yield return Page("样式编辑器", "编辑期间会暂时换回原来的样式", "颜色 style", ui.OpenStyleEditor, FontAwesomeIcon.Palette);
-        yield return Page("插件耗时统计", "查看哪个插件拖慢游戏", "性能 卡顿 stats", ui.OpenPluginStats, FontAwesomeIcon.Clock);
-        yield return Page("开发者工具", "查看游戏和卫月的内部数据", "数据窗口 data 开发", () => ui.OpenDataWindow(), FontAwesomeIcon.Wrench);
-        yield return Page("快捷搜索的快捷键", "改成别的组合键，或者关掉", "键位 按键 改键 hotkey", openKeys, FontAwesomeIcon.Keyboard);
-        yield return Page("FFUI", "FF14 皮肤开关", "皮肤 艾欧泽亚界面 eorzea", openOptions, FontAwesomeIcon.Palette);
-    }
-
-    private static IEnumerable<Entry> Plugins(DalamudInterface ui, PluginManager manager)
-    {
-        foreach (var plugin in manager.InstalledPlugins.OrderBy(plugin => plugin.Name, StringComparer.CurrentCulture))
-        {
-            var keywords = plugin.InternalName; var notes = plugin.Manifest.Punchline ?? ""; var builder = plugin.IsLoaded ? plugin.DalamudInterface?.LocalUiBuilder : null;
-            if (builder?.HasMainUi == true) yield return new(2, plugin.Name, T("打开插件"), keywords, builder.OpenMain, Owner: plugin, Notes: notes);
-            if (builder?.HasConfigUi == true) yield return new(2, F($"{plugin.Name} 设置"), T("打开插件设置"), keywords + " config", builder.OpenConfig, Owner: plugin, Notes: notes);
-            // 没有窗口可开的，去安装器里看它的详情
-            if (builder is not { HasMainUi: true } and not { HasConfigUi: true }) yield return new(2, plugin.Name, plugin.IsLoaded ? T("在安装器中查看") : T("未启用，在安装器中查看"), keywords, () => Show(ui, plugin), Owner: plugin, Notes: notes);
-        }
-    }
-
-    private static void Show(DalamudInterface ui, LocalPlugin plugin)
-    {
-        ui.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins); ui.pluginWindow.SetSearchText(plugin.Name);
-    }
-
-    private static IEnumerable<Entry> Settings(DalamudInterface ui)
-    {
-        foreach (var (title, kind, part, keywords) in Compat.Unlisted) if (ui.settingsWindow.tabs.FirstOrDefault(tab => tab.Kind == kind) is { } page) yield return new(4, T(title), F($"卫月设置 · {Compat.ShortName(page)}") + (part.Length == 0 ? "" : " · " + T(part)), keywords, () => { ui.settingsWindow.SetSearchText(""); ui.OpenSettingsTo(kind); });
-        foreach (var tab in ui.settingsWindow.tabs) foreach (var entry in tab.Entries)
-        {
-            var name = string.IsNullOrEmpty(entry.Name.Key) ? "" : entry.Name.ToString();
-            if (name.Length == 0 || !entry.IsVisible) continue;
-            void Open() { ui.settingsWindow.SetSearchText(name); ui.OpenSettings(); }
-            var where = F($"卫月设置 · {Compat.ShortName(tab)}");
-            // 停靠保存后还要改 ImGui 的开关；带校验、警告或自定义画面的也需要看到说明。这些都跳到设置窗口里改。
-            if (entry is not SettingsEntry<bool> { CustomDraw: null, CheckValidity: null, CheckWarning: null, enabled: null } simple || entry.Name.Key == "DalamudSettingToggleDocking") { yield return new(4, name, where, "", Open, Notes: (entry as SettingsEntry<bool>)?.Description.ToString() ?? ""); continue; }
-            var config = Service<DalamudConfiguration>.Get();
-            yield return new(4, name, where, "", Open, () => simple.load(config), value =>
-            {
-                // 经过设置窗口里的同一项来改。窗口开着时它会跟着变，之后点保存也不会把旧值写回去。
-                simple.Value = value; simple.save(value, config); config.QueueSave(); return true;
-            }, Notes: simple.Description.ToString());
-        }
-    }
-
-    private static IEnumerable<Entry> Commands(CommandManager commands, PluginManager manager)
-    {
-        var owners = manager.InstalledPlugins.GroupBy(plugin => plugin.InternalName).ToDictionary(group => group.Key, group => group.First());
-        foreach (var (command, info) in commands.Commands.Where(pair => pair.Value.ShowInHelp).OrderBy(pair => pair.Key, StringComparer.Ordinal))
-        {
-            var plugin = commands.GetHandlerAssemblyName(command, info) is { } name ? owners.GetValueOrDefault(name) : null; var owner = plugin?.Name ?? T("卫月");
-            var help = info.HelpMessage.ReplaceLineEndings(" ");
-            yield return new(5, command, help.Length == 0 ? owner : $"{owner} · {help}", "", () => commands.ProcessCommand(command), Owner: plugin);
-        }
-    }
+    private void Gather() => index = [.. catalog.Collect().Select(entry => (entry, new Matcher(entry.Title, entry.Keywords, $"{entry.Where} {entry.Notes}")))];
 
     private bool Expanded => query.Length > 0 || browse;
 
@@ -311,7 +221,7 @@ internal sealed class SearchBox : Window
         // 回车会让输入框失去焦点，切换开关后要还给它，才能接着搜
         Remember(chosen);
         if (chosen.Set is not null) { Toggle(chosen); focus = true; return; }
-        Close(); chosen.Open();
+        Launch(chosen);
     }
 
     private void Input(ImDrawListPtr draw, Vector2 min, float s)
@@ -331,11 +241,11 @@ internal sealed class SearchBox : Window
         browse = false; Find(query); Arrange(s);
     }
 
-    private Entry? List(ImDrawListPtr outer, Vector2 at, float s)
+    private SearchEntry? List(ImDrawListPtr outer, Vector2 at, float s)
     {
         var step = closing ? 0 : (ImGui.IsKeyPressed(ImGuiKey.DownArrow) ? 1 : 0) - (ImGui.IsKeyPressed(ImGuiKey.UpArrow) ? 1 : 0);
         selected = Math.Clamp(selected + step, 0, Math.Max(0, results.Count - 1));
-        Entry? chosen = !closing && results.Count > 0 && (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter)) ? results[selected] : null;
+        SearchEntry? chosen = !closing && results.Count > 0 && (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter)) ? results[selected] : null;
         var high = Full(s); var top = BarHeight * s;
         outer.AddLine(at + new Vector2(16 * s, top), at + new Vector2(BoxWidth * s - 16 * s, top), ImGui.GetColorU32(ImGuiCol.Separator));
         if (notice.Length > 0) outer.AddText(at + new Vector2(22 * s, top + high + 4 * s), ImGui.GetColorU32(ImGuiColors.DalamudRed), notice);
@@ -394,7 +304,7 @@ internal sealed class SearchBox : Window
         ImGui.SetScrollY(next); if (Math.Abs(next - scroll) < .5f) scroll = -1;
     }
 
-    private void Row(ImDrawListPtr draw, Entry entry, Vector2 min, Vector2 size, float s)
+    private void Row(ImDrawListPtr draw, SearchEntry entry, Vector2 min, Vector2 size, float s)
     {
         var max = min + size; var middle = MathF.Round((min.Y + max.Y) * .5f); var line = ImGui.GetTextLineHeight();
         var center = new Vector2(min.X + 25 * s, middle);
@@ -420,7 +330,7 @@ internal sealed class SearchBox : Window
     // 卫月更新后取图标的方法对不上时，改用默认图标，搜索照常能用
     private static bool plainIcons;
 
-    private static ImTextureID? Picture(Entry entry)
+    private static ImTextureID? Picture(SearchEntry entry)
     {
         if (plainIcons || entry.Owner is not { } plugin) return null;
         try { return Compat.Icon(Service<PluginImageCache>.Get(), plugin, plugin.Manifest)?.Handle; }
