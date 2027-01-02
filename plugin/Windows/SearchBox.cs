@@ -406,7 +406,7 @@ internal sealed class SearchBox : Window
         {
             var key = entry.Key; var on = get() ? 1f : 0;
             var knob = knobs[key] = Motion.Calm || !knobs.TryGetValue(key, out var was) ? on : Math.Clamp(was + ImGui.GetIO().DeltaTime / (on > .5f ? .1f : -.1f), 0, 1);
-            GameArt.Switch(draw, new(right - 15 * s, middle), Motion.Ease(knob), !closing && ImGui.IsItemHovered()); right -= 44 * s;
+            art.Switch(draw, new(right - 15 * s, middle), Motion.Ease(knob), !closing && ImGui.IsItemHovered()); right -= 44 * s;
         }
         // 名称在左、说明靠右。名称优先，说明只用剩下的地方。
         var title = min.X + 50 * s; var name = Math.Min(ImGui.CalcTextSize(entry.Title).X, right - title);

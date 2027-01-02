@@ -28,6 +28,7 @@ using Dalamud.Storage.Assets;
 using Dalamud.Utility;
 using EorzeaUi;
 using EorzeaUi.Hosted;
+using EorzeaUi.Themes;
 using EorzeaUi.Windows;
 
 // 用卫月自己的 PluginInstallerWindow、SettingsWindow 和 WindowSystem 跑重排后的窗口。
@@ -205,20 +206,31 @@ internal static unsafe partial class CoreWork
             var rgba = file.ImageData.ToArray(); for (var i = 0; i < rgba.Length; i += 4) (rgba[i], rgba[i + 2]) = (rgba[i + 2], rgba[i]);
             var wrap = new Wrap(next++, file.Header.Width, file.Header.Height); raster.AddTexture(wrap.Handle, rgba, wrap.Width, wrap.Height); return wrap;
         }
-        foreach (var name in GameArt.Files) ids.Add(name, Texture(GameArt.PathFor(name, true)).Handle);
+        // 按哪套界面主题检查，不指定就是浅色
+        var theme = GameThemes.For(int.TryParse(Environment.GetEnvironmentVariable("THEME"), out var chosen) ? chosen : 1);
+        foreach (var name in GameArt.Files) ids.Add(name, Texture(GameArt.PathFor(name, theme, true)).Handle);
         var art = new GameArt(n => ids.TryGetValue(n, out var id) ? id : null);
         gauge = ids["Parameter_Gauge"];
         // 图标和截图用游戏自带图标代替，只为看版面。
         Wrap GameIcon(int id) => Texture($"ui/icon/{id / 1000 * 1000:000000}/{id:000000}_hr1.tex");
 
         Services(iconFont, assets, GameIcon);
-        var style = EorzeaStyle.Build(true); style.Apply();
+        var wardrobe = new Wardrobe(art, theme); wardrobe.Apply(); var style = EorzeaStyle.Build(theme);
         Exception? error = null;
         var hooks = new SkinHooks(cimgui, new Work.Direct(), art, e => error = e)
         {
-            Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
+            Base = wardrobe.Base,
             Enabled = true, Warn = e => Console.WriteLine("换深浅出错: " + e),
         };
+
+        // 和插件里换主题的做法一样：贴图、样式、基准颜色在两帧之间一起换
+        void Wear(GameTheme next)
+        {
+            foreach (var name in GameArt.Files) ids[name] = Texture(GameArt.PathFor(name, next, true)).Handle;
+            wardrobe.Wear(next);
+            hooks.Base = wardrobe.Base;
+            wardrobe.Apply();
+        }
 
         var ui = Service<DalamudInterface>.Get(); var installer = ui.pluginWindow; var settings = ui.settingsWindow;
         var options = new Options { Grouped = true }; var hotkey = new SearchHotkey(options, keys.Contains); SearchBox box = null!; OptionsWindow panel = null!; GuideWindow guide = null!; CoreWindows core = null!;
@@ -239,9 +251,11 @@ internal static unsafe partial class CoreWork
         Idle(6); if (only is null or "rest") Shot("安装器-新排版");
         Console.WriteLine("登记后: " + CheapLoc.Loc.Localize("DalamudSettingsVisual", "Look & Feel"));
         // 分开跑时每一组各用一个进程，几组可以同时进行
-        if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Navigation(ui); }
+        if (only is null or "nav") { Menus(installer); Others(installer); TitleBar(installer); Notices(installer); WrathSide(installer); NyaSide(installer); Packed(installer); Inks(installer); Updating(installer, core, art, quick); Framed(installer); Navigation(ui); }
         if (only is null or "tools") { Tools(ui, core); Styles(ui, hooks, style, core); }
         if (only is null or "freeze") Racing(installer); // 单独一组：真卡死时只结束这一个进程
+        if (only is "frame") Framed(installer); // 只看铜框
+        if (only is "theme") { ThemeWork.Loading(); Changing(installer, theme, Wear); } // 换界面主题
         if (only is "installer") InstallerScenario(installer, core, options); // 只看安装器，改画法时反复跑
         if (only is "words") { system.AddWindow(box); system.AddWindow(panel); system.AddWindow(guide); Words(ui, hooks, box, panel, guide, core, game, style); }
         if (only is not null and not "rest") { Console.WriteLine($"绘制命令首尾相接: 查了 {lists} 个绘制列表，接不上 {broken} 个；界面断言 {asserts} 次"); Console.WriteLine(error is null ? "无异常" : error.ToString()); return error is null ? 0 : 1; }
@@ -347,6 +361,71 @@ internal static unsafe partial class CoreWork
         Click(at[0] - 7, 54); Idle(4); Console.WriteLine($"点关闭按钮的左边缘: 打开={other.IsOpen}（应为 False）");
         Console.WriteLine($"标题栏画完样式还原: {style == (ImGui.GetStyle().ItemInnerSpacing, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonHovered], ImGui.GetStyle().FramePadding)}（应为 True）");
         system.RemoveWindow(other); config.EnablePluginUiAdditionalOptions = usual; installer.IsOpen = true; Idle(6);
+    }
+
+    // 开着窗口换主题：八套轮一圈，每套都画得出来；换回原来那套，画面必须和换之前一模一样，没有残留
+    private static void Changing(PluginInstallerWindow installer, GameTheme first, Action<GameTheme> wear)
+    {
+        probe.Show(Page.Installed);
+        installer.IsOpen = true;
+        (installer.Position, installer.Size, installer.SizeCondition) = (new(20, 20), new(820, 700), ImGuiCond.Always);
+        Idle(8);
+        var row = TextAt("背包搜索");
+        Click(row.X, row.Y);
+        Idle(60);
+        Shot("主题-换之前");
+        var usual = string.Join("|", texts.Select(x => x.Text));
+        foreach (var theme in GameThemes.All)
+        {
+            wear(theme);
+            Idle(4);
+            Shot($"主题-{theme.Name}");
+            Console.WriteLine($"{theme.Name}: 文字一样多={usual == string.Join("|", texts.Select(x => x.Text))}（应为 True），样式跟着换了={Dressed(theme)}（应为 True）");
+        }
+
+        wear(first);
+        Idle(4);
+        Shot("主题-换回来");
+        var same = File.ReadAllBytes(Path.Combine(output, "主题-换之前.png")).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(output, "主题-换回来.png")));
+        Console.WriteLine($"轮一圈换回来，画面和原来一样={same}（应为 True）");
+
+        static bool Dressed(GameTheme theme) => ImGui.GetStyle().Colors[(int)ImGuiCol.Text] == theme.Palette.Text;
+    }
+
+    // 正在操作的窗口有铜框。点里面的列表、打开菜单时焦点都不在窗口本身，框不能因此消失；点到别的窗口才收走。
+    private static void Framed(PluginInstallerWindow installer)
+    {
+        var restore = probe.Remember();
+        probe.Show(Page.Installed);
+        installer.IsOpen = true;
+        (installer.Position, installer.Size, installer.SizeCondition) = (new(20, 20), new(820, 580), ImGuiCond.Always);
+
+        // 国服的安装器点开详情会自己变宽，旁边的窗口要放在下面才不会被盖住
+        var other = new PluginLike { IsOpen = true, Position = new(40, 630), Size = new(500, 150), SizeCondition = ImGuiCond.Always };
+        system.AddWindow(other);
+        Idle(8);
+        bool Lit(Window window) => SkinHooks.Operating(ImGuiP.FindWindowByName(window.WindowName));
+
+        var row = TextAt("示例战斗统计");
+        Click(row.X, row.Y);
+        Idle(8);
+        Console.WriteLine($"点列表后: 安装器有铜框={Lit(installer)}（应为 True），旁边的窗口={Lit(other)}（应为 False）");
+        Shot("铜框-点列表后");
+
+        row = TextAt("小地图增强");
+        Right(row.X, row.Y);
+        Idle(3);
+        Console.WriteLine($"列表上按右键后: 菜单打开={ImGui.GetCurrentContext().OpenPopupStack.Size > 0}，安装器有铜框={Lit(installer)}（应为 True）");
+
+        // 第一下只是关掉菜单
+        Click(300, 644);
+        Click(300, 644);
+        Console.WriteLine($"点旁边的窗口后: 安装器有铜框={Lit(installer)}（应为 False），旁边的窗口={Lit(other)}（应为 True）");
+        Shot("铜框-点别的窗口后");
+
+        system.RemoveWindow(other);
+        restore();
+        Idle(6);
     }
 
     private static void Others(PluginInstallerWindow installer)

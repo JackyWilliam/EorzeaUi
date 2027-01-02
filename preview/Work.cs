@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
 using EorzeaUi;
+using EorzeaUi.Themes;
 using Reloaded.Hooks;
 
 internal static unsafe class Work
@@ -31,15 +32,15 @@ internal static unsafe class Work
         var game = new Lumina.GameData(sqpack); var ids = new Dictionary<string, ImTextureID>();
         foreach (var name in GameArt.Files)
         {
-            var file = game.GetFile<Lumina.Data.Files.TexFile>(GameArt.PathFor(name, true)) ?? throw new FileNotFoundException(name);
+            var file = game.GetFile<Lumina.Data.Files.TexFile>(GameArt.PathFor(name, GameThemes.Light, true)) ?? throw new FileNotFoundException(name);
             var rgba = file.ImageData.ToArray(); for (var i = 0; i < rgba.Length; i += 4) (rgba[i], rgba[i + 2]) = (rgba[i + 2], rgba[i]);
             var id = new ImTextureID(3000ul + (ulong)ids.Count); ids.Add(name, id); raster.AddTexture(id, rgba, file.Header.Width, file.Header.Height);
         }
-        var style = EorzeaStyle.Build(true); style.Apply();
+        var art = new GameArt(n => ids.TryGetValue(n, out var id) ? id : null); var wardrobe = new Wardrobe(art, GameThemes.Light); wardrobe.Apply();
         Exception? error = null;
-        var hooks = new SkinHooks(cimgui, new Direct(), new GameArt(n => ids.TryGetValue(n, out var id) ? id : null), e => error = e)
+        var hooks = new SkinHooks(cimgui, new Direct(), art, e => error = e)
         {
-            Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
+            Base = wardrobe.Base,
         };
         Console.WriteLine("ImGui " + ImGui.GetVersion().ToString());
         Console.WriteLine("未找到入口: " + (hooks.Missing.Count == 0 ? "无" : string.Join(",", hooks.Missing)));

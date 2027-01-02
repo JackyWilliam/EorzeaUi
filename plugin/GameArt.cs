@@ -2,10 +2,12 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
+using EorzeaUi.Themes;
 
 namespace EorzeaUi;
 
-// 用玩家本机游戏文件里的浅色主题贴图画控件。切片坐标、边距和尺寸都取自游戏自己的界面布局文件（uld），
+// 用玩家本机游戏文件里的界面贴图画控件，跟着游戏当前的界面主题换。八套主题的贴图排法完全相同，只是图案和颜色不一样。
+// 切片坐标、边距和尺寸都取自游戏自己的界面布局文件（uld），
 // 单位是游戏界面 100% 缩放下的像素，不凭眼睛估。插件只带路径和数值，不带任何游戏素材。
 internal sealed class GameArt(Func<string, ImTextureID?> resolve)
 {
@@ -25,22 +27,41 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
 
     public static readonly string[] Files = [.. Atlas.Keys];
 
+    // 正在操作的窗口用的那张底
+    private const string Selected = "WindowA_BgSelected";
+
     // 带这个前缀的取游戏深色主题的同名贴图，给浅色文字的菜单垫底
     private const string Night = "Night_";
 
-    // 施法条和标题画面没有浅色版，只在默认目录里；默认目录就是深色主题。
-    public static string PathFor(string name, bool high) => (name is "Parameter_Gauge" or "Title" || name.StartsWith(Night) ? "ui/uld/" : "ui/uld/img01/") + name.Replace(Night, "") + (high ? "_hr1" : "") + ".tex";
+    // 施法条和标题画面不分主题，只在默认目录里；默认目录就是深色主题。
+    public static string PathFor(string name, GameTheme theme, bool high)
+    {
+        var shared = name is "Parameter_Gauge" or "Title" || name.StartsWith(Night);
+        return "ui/uld/" + (shared ? "" : theme.Folder) + name.Replace(Night, "") + (high ? "_hr1" : "") + ".tex";
+    }
 
-    // 各种底的平均颜色，量自贴图中间那一块；W 是平均不透明度。判断字和底分不分得清时用，没列出来的当作说不准。
-    private static readonly (string Name, Vector4 At, Vector4 Color)[] Tones =
+    // 正在用的主题。和贴图要在同一帧换，由 Wardrobe 负责
+    public GameTheme Theme { get; set; } = GameThemes.Light;
+
+    // 手画的悬停光、描边要和贴图的圆角一致：有的主题是圆头，有的是直角
+    private float Curve(float radius) => radius * Theme.Round;
+
+    // 贴图的哪一块是哪种底，颜色在主题数据里。没列出来的当作说不准。
+    private static readonly (string Name, Vector4 At, Func<Tones, Vector4> Color)[] Regions =
     [
-        ("ButtonA", new(0, 0, 100, 28), Rgb(98, 75, 56)), ("BgParts", new(33, 65, 32, 32), Rgb(101, 78, 58)), ("BgParts", new(0, 65, 32, 32), Rgb(230, 190, 152)),
-        ("DropDownA", new(0, 0, 44, 23), Rgb(102, 78, 59)), ("TabButtonA", new(0, 0, 88, 26), Rgb(100, 78, 58)), ("TabButtonA", new(0, 26, 88, 26), Rgb(61, 43, 23)),
-        ("TextInputA", new(24, 0, 24, 24), Rgb(204, 170, 136)), ("TextInputA", new(0, 0, 24, 24), Rgb(255, 199, 72, .15f)),
-        ("ListItemA", new(0, 0, 64, 22), Rgb(255, 190, 57, .5f)), ("ListItemA", new(0, 22, 64, 22), Rgb(165, 81, 0, .19f)), ("ListItemB", new(0, 24, 48, 28), Rgb(100, 77, 58)),
-        ("ListB", new(0, 0, 32, 32), Rgb(221, 186, 155)),
+        ("ButtonA", new(0, 0, 100, 28), x => x.Button),
+        ("BgParts", new(33, 65, 32, 32), x => x.Plate),
+        ("BgParts", new(0, 65, 32, 32), x => x.Panel),
+        ("DropDownA", new(0, 0, 44, 23), x => x.DropDown),
+        ("TabButtonA", new(0, 0, 88, 26), x => x.Tab),
+        ("TabButtonA", new(0, 26, 88, 26), x => x.TabOn),
+        ("TextInputA", new(24, 0, 24, 24), x => x.Field),
+        ("TextInputA", new(0, 0, 24, 24), x => x.FieldOn),
+        ("ListItemA", new(0, 0, 64, 22), x => x.RowOn),
+        ("ListItemA", new(0, 22, 64, 22), x => x.RowHover),
+        ("ListItemB", new(0, 24, 48, 28), x => x.Header),
+        ("ListB", new(0, 0, 32, 32), x => x.List),
     ];
-    private static Vector4 Rgb(float r, float g, float b, float a = 1) => new(r / 255, g / 255, b / 255, a);
 
     public static bool IsPaper(string name) => name.StartsWith("Window") && name.Contains("_Bg");
     // 一张纸面由角、边、中间几张贴图拼成，去掉后缀就是同一张
@@ -48,9 +69,10 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
 
     public Vector4? Tone(string name, Vector2 uvMin, Vector2 uvMax)
     {
-        if (IsPaper(name)) return name.StartsWith("WindowH") ? Rgb(214, 178, 148) : Rgb(247, 219, 183);
+        var tones = Theme.Tones;
+        if (IsPaper(name)) return name.StartsWith("WindowH") ? tones.Menu : name.StartsWith(Selected) ? tones.Focused : tones.Window;
         Vector2 size = Atlas[name], min = uvMin * size, max = uvMax * size;
-        foreach (var (which, at, color) in Tones) if (which == name && min.X >= at.X - .5f && min.Y >= at.Y - .5f && max.X <= at.X + at.Z + .5f && max.Y <= at.Y + at.W + .5f) return color;
+        foreach (var (which, at, color) in Regions) if (which == name && min.X >= at.X - .5f && min.Y >= at.Y - .5f && max.X <= at.X + at.Z + .5f && max.Y <= at.Y + at.W + .5f) return color(tones);
         return null;
     }
 
@@ -70,6 +92,9 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     private static readonly Vector4 White = Vector4.One;
     // 游戏里禁用的控件：颜色乘 50%；透明度由 ImGui 的禁用状态带上，这里不重复。
     private static Vector4 Tint(bool disabled) => disabled ? new(.5f, .5f, .5f, 1) : White;
+
+    // 上面要写白字的那几种控件
+    private Vector4 Face(bool disabled) => Theme.Ink.Face * Tint(disabled);
     // 游戏里悬停是整体加亮 16/255。ImGui 只能把贴图乘暗、不能加亮，用一层同形状的淡白代替。
     private static uint Glow => U32(new(1, 1, 1, .085f));
 
@@ -119,11 +144,11 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var top = (min.Y + max.Y) * .5f - 12 * unit + (held ? s : 0);
         // 贴图左右各有约 3 像素透明边，外扩 2 像素后可见边缘才和其他控件对齐。
         Vector2 from = new(min.X - 2 * unit, top), to = new(max.X + 2 * unit, top + 28 * unit);
-        Three(draw, "ButtonA", default, new(100, 28), from, to, 16, 16, Tint(disabled));
+        Three(draw, "ButtonA", default, new(100, 28), from, to, 16, 16, Face(disabled));
         Vector2 faceMin = from + new Vector2(3, 2) * unit, faceMax = new(to.X - 3 * unit, top + 22 * unit);
         // 插件自己指定的颜色（红色删除、绿色启用等）是有含义的，叠一层保留下来。
-        if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = .45f * color.W }), 10 * unit);
-        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, 10 * unit);
+        if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = Theme.Ink.Meaning * color.W }), Curve(10 * unit));
+        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, Curve(10 * unit));
     }
 
     // 方形底：游戏里传送界面那种高按钮
@@ -131,18 +156,24 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     {
         var s = Scale; var down = new Vector2(0, held ? s : 0);
         min += down - new Vector2(2 * s); max += down + new Vector2(2 * s);
-        Nine(draw, "BgParts", new(33, 65), new(32, 32), min, max, new(10), s, Tint(disabled));
+        Nine(draw, "BgParts", new(33, 65), new(32, 32), min, max, new(10), s, Face(disabled));
         Vector2 faceMin = min + new Vector2(3 * s), faceMax = max - new Vector2(3 * s);
-        if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = .45f * color.W }), 4 * s);
-        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, 4 * s);
+        if (meaning is { } color) draw.AddRectFilled(faceMin, faceMax, U32(color with { W = Theme.Ink.Meaning * color.W }), Curve(4 * s));
+        if (hovered && !disabled) draw.AddRectFilled(faceMin, faceMax, Glow, Curve(4 * s));
     }
 
-    // 圆形底：游戏的圆按钮都自带图标，没有空白的。取长条按钮的左右两个圆头拼起来，正好是同一种材质的圆。
+    // 圆形底：游戏的圆按钮都自带图标，没有空白的。长条按钮是圆头的主题，取左右两个圆头拼起来，正好是同一种材质的圆；
+    // 直角的主题拼出来是方的，改成画一个和游戏圆按钮同色的圆，那几套的圆按钮本来就是平涂的。
     public void Blank(ImDrawListPtr draw, Vector2 min, Vector2 max, bool held, bool hovered, bool disabled, Vector4? meaning)
     {
         var s = Math.Min(Scale, (max.Y - min.Y) / 18); var unit = 1.06f * s; var center = (min + max) * .5f + new Vector2(0, held ? s : 0);
-        Three(draw, "ButtonA", default, new(100, 28), center - new Vector2(13, 12) * unit, center + new Vector2(13, 16) * unit, 16, 16, Tint(disabled));
-        if (meaning is { } color) draw.AddCircleFilled(center, 10 * unit, U32(color with { W = .45f * color.W }));
+        if (Theme.Ink.Disc is { } disc)
+        {
+            draw.AddCircleFilled(center + new Vector2(0, unit), 10.4f * unit, U32(new(0, 0, 0, .28f)), 32);
+            draw.AddCircleFilled(center, 10 * unit, U32(disc * Tint(disabled)), 32);
+        }
+        else Three(draw, "ButtonA", default, new(100, 28), center - new Vector2(13, 12) * unit, center + new Vector2(13, 16) * unit, 16, 16, Tint(disabled));
+        if (meaning is { } color) draw.AddCircleFilled(center, 10 * unit, U32(color with { W = Theme.Ink.Meaning * color.W }));
         if (hovered && !disabled) draw.AddCircleFilled(center, 10 * unit, Glow);
     }
 
@@ -180,10 +211,6 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         if (hovered && !disabled) CircleGlow(draw, from, to);
     }
 
-    // 游戏圆按钮上图标的米色，和“已开启”时的黄色，取自 CircleButtons 贴图。
-    public static readonly Vector4 Cream = new(.91f, .85f, .75f, 1);
-    private static readonly Vector4 Lit = new(1, .94f, .16f, 1);
-
     // 图标按钮。lit 是游戏的“已开启”样式：套一圈金环、图标变黄（见部队、道具检索的筛选按钮）。
     // 游戏贴图里没有的图标，用图标字体按同样的颜色、大小和阴影画在圆底上。
     public void Icon(ImDrawListPtr draw, char icon, Vector2 min, Vector2 max, bool held, bool hovered, bool disabled, bool lit, Vector4? ink)
@@ -195,9 +222,9 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         Blank(draw, min, max, held, hovered, disabled, null);
         var font = ImGui.GetFont(); var size = 13 * s; var text = icon.ToString();
         var box = ImGui.CalcTextSize(text) * (size / ImGui.GetFontSize()); var at = center - box * .5f;
-        var color = (lit ? Lit : ink ?? Cream) * Tint(disabled);
+        var color = (lit ? Theme.Ink.IconOn : ink ?? Theme.Ink.Icon) * Tint(disabled); var shade = Theme.Ink.IconShade;
         // 游戏的图标边缘有一圈很淡的深色，下方略重，看着像刻在按钮上。
-        foreach (var (offset, weight) in ((Vector2, float)[])[(new(-.8f, 0), .28f), (new(.8f, 0), .28f), (new(0, -.8f), .28f), (new(0, 1.2f), .55f)]) draw.AddText(font, size, at + offset * s, U32(new(.1f, .06f, .03f, weight)), text);
+        foreach (var (offset, weight) in ((Vector2, float)[])[(new(-.8f, 0), .28f), (new(.8f, 0), .28f), (new(0, -.8f), .28f), (new(0, 1.2f), .55f)]) draw.AddText(font, size, at + offset * s, U32(new(shade, weight)), text);
         draw.AddText(font, size, at, U32(color), text);
         if (lit) Part(draw, "CircleButtons", new(84, 84), new(28), center - half, center + half, Tint(disabled));
     }
@@ -220,7 +247,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Math.Min(Scale, (max.Y - min.Y) / 20); var center = (min + max) * .5f + new Vector2(0, held ? s : 0);
         Vector2 from = center - new Vector2(14 * s), to = center + new Vector2(14 * s);
         Part(draw, "NumericStepperB", new(plus ? 28 : 0, 0), new(28), from, to, Tint(disabled));
-        if (hovered && !disabled) draw.AddRectFilled(from + new Vector2(4 * s), to - new Vector2(4 * s), Glow, 3 * s);
+        if (hovered && !disabled) draw.AddRectFilled(from + new Vector2(4 * s), to - new Vector2(4 * s), Glow, Curve(3 * s));
     }
 
     // 输入框。贴图四周各有 4 像素透明边，左右外扩后可见边缘与控件范围对齐，高度与按钮的可见部分一样是 20。
@@ -232,7 +259,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         min -= new Vector2(3 * s, extra); max += new Vector2(3 * s, extra);
         Nine(draw, "TextInputA", new(24, 0), new(24), min, max, new(10), s, Tint(disabled));
         if (focused) Nine(draw, "TextInputA", default, new(24), min, max, new(10), s, White);
-        else if (hovered && !disabled) draw.AddRectFilled(min + new Vector2(4 * s), max - new Vector2(4 * s), Glow, 3 * s);
+        else if (hovered && !disabled) draw.AddRectFilled(min + new Vector2(4 * s), max - new Vector2(4 * s), Glow, Curve(3 * s));
     }
 
     // 正在输入的金边，叠在已经画好的输入框上
@@ -247,8 +274,8 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     {
         var s = MathF.Max(1, MathF.Round(Scale));
         x = MathF.Round(x);
-        draw.AddRectFilled(new(x - s, top), new(x, bottom), U32(new(.46f, .33f, .2f, .38f)));
-        draw.AddRectFilled(new(x, top), new(x + s, bottom), U32(new(1, .96f, .88f, .55f)));
+        draw.AddRectFilled(new(x - s, top), new(x, bottom), U32(Theme.Ink.GrooveDark));
+        draw.AddRectFilled(new(x, top), new(x + s, bottom), U32(Theme.Ink.GrooveLight));
     }
 
     // 下拉框：游戏里是深色胶囊，箭头在左边，收起时朝右、展开时朝下。
@@ -256,8 +283,8 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     {
         var s = Math.Min(Scale, (max.Y - min.Y) / 18);
         var top = MathF.Round((min.Y + max.Y) * .5f - 11 * s);
-        Three(draw, "DropDownA", default, new(44, 23), new(min.X - s, top), new(max.X + 2 * s, top + 23 * s), 16, 16, Tint(disabled));
-        if (hovered && !disabled) draw.AddRectFilled(new(min.X + s, top + s), new(max.X - s, top + 21 * s), Glow, 10 * s);
+        Three(draw, "DropDownA", default, new(44, 23), new(min.X - s, top), new(max.X + 2 * s, top + 23 * s), 16, 16, Face(disabled));
+        if (hovered && !disabled) draw.AddRectFilled(new(min.X + s, top + s), new(max.X - s, top + 21 * s), Glow, Curve(10 * s));
         if (arrow) Turned(draw, "DropDownA", new(44, 0), new(12), new(min.X + 6 * s, top + 5 * s), new(min.X + 18 * s, top + 17 * s), open ? 0 : 3, Tint(disabled));
     }
 
@@ -272,19 +299,33 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         if (hovered && !disabled) draw.AddCircleFilled(center, 7 * Scale, Glow);
     }
 
-    // 开关：游戏里没有这种控件，照搬 DACT 艾欧泽亚皮肤的画法（DactUi.DrawToggle）：34×20 的胶囊，开是橙色，圆点白色。
-    public static void Switch(ImDrawListPtr draw, Vector2 center, bool on, bool hovered) => Switch(draw, center, on ? 1f : 0, hovered);
+    // 要引起注意的实底小标签。at 是右端中点
+    public static float BadgeWidth(string text) => ImGui.CalcTextSize(text).X + 14 * Scale;
 
-    // 打开时胶囊的底色。卫月自己画的开关也用它，同一个窗口里才不会有两种颜色
-    public static readonly Vector4 SwitchOn = new(.92f, .51f, .07f, 1);
+    public void Badge(ImDrawListPtr draw, Vector2 at, string text)
+    {
+        var s = Scale;
+        var high = ImGui.GetTextLineHeight() + 2 * s;
+        var max = new Vector2(at.X, MathF.Round(at.Y + high * .5f));
+        var min = new Vector2(max.X - BadgeWidth(text), max.Y - high);
+        draw.AddRectFilled(min, max, U32(Theme.Ink.Badge), high * .5f);
+        draw.AddRect(min, max, U32(Theme.Ink.BadgeEdge), high * .5f);
+        draw.AddText(new(min.X + 7 * s, min.Y + s), U32(White), text);
+    }
+
+    // 只有图标的边栏放不下数字，在右上角点一个圆点
+    public void Dot(ImDrawListPtr draw, Vector2 center) => draw.AddCircleFilled(center, 3.5f * Scale, U32(Theme.Ink.Badge), 16);
+
+    // 开关：游戏里没有这种控件，照搬 DACT 艾欧泽亚皮肤的画法（DactUi.DrawToggle）：34×20 的胶囊，圆点白色，开和关的颜色跟着主题。
+    public void Switch(ImDrawListPtr draw, Vector2 center, bool on, bool hovered) => Switch(draw, center, on ? 1f : 0, hovered);
 
     // on 是 0 到 1 之间的位置，圆点滑过去的途中颜色也跟着过渡
-    public static void Switch(ImDrawListPtr draw, Vector2 center, float on, bool hovered)
+    public void Switch(ImDrawListPtr draw, Vector2 center, float on, bool hovered)
     {
         var s = Scale; Vector2 size = new Vector2(34, 20) * s, min = Whole(center - size * .5f), max = min + size;
-        draw.AddRectFilled(min, max, U32(Vector4.Lerp(new(.84f, .78f, .69f, 1), SwitchOn, on)), 10 * s);
-        draw.AddRectFilled(min + new Vector2(s), new(max.X - s, min.Y + size.Y * .55f), U32(Vector4.Lerp(new(.91f, .86f, .78f, 1), new(1, .62f, .16f, 1), on)), 9 * s, ImDrawFlags.RoundCornersTop);
-        draw.AddRect(min, max, U32(new(.45f, .33f, .2f, .55f)), 10 * s, ImDrawFlags.None, Math.Max(1, s));
+        draw.AddRectFilled(min, max, U32(Vector4.Lerp(Theme.Ink.SwitchOff, Theme.Ink.SwitchOn, on)), 10 * s);
+        draw.AddRectFilled(min + new Vector2(s), new(max.X - s, min.Y + size.Y * .55f), U32(Vector4.Lerp(Theme.Ink.SwitchShine, Theme.Ink.SwitchOnShine, on)), 9 * s, ImDrawFlags.RoundCornersTop);
+        draw.AddRect(min, max, U32(Theme.Ink.SwitchEdge), 10 * s, ImDrawFlags.None, Math.Max(1, s));
         if (hovered) draw.AddRectFilled(min, max, Glow, 10 * s);
         draw.AddCircleFilled(new(min.X + (10 + 14 * on) * s, min.Y + 10 * s), (hovered ? 8 : 7) * s, U32(White), 20);
     }
@@ -300,7 +341,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     {
         var unit = Math.Min(Scale, (max.Y - min.Y) / 24); var top = MathF.Round((min.Y + max.Y) * .5f - 13 * unit);
         Vector2 from = new(min.X - 2 * unit, top), to = new(max.X + 2 * unit, top + 26 * unit);
-        Three(draw, "TabButtonA", new(0, selected ? 26 : 0), new(88, 26), from, to, 16, 16, White);
+        Three(draw, "TabButtonA", new(0, selected ? 26 : 0), new(88, 26), from, to, 16, 16, Face(false));
         if (!hovered) return;
         // 与贴图的六边形同形状
         draw.PathLineTo(from + new Vector2(3, 15) * unit); draw.PathLineTo(from + new Vector2(13, 2) * unit); draw.PathLineTo(new(to.X - 9 * unit, top + 2 * unit));
@@ -311,7 +352,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
     public void Close(ImDrawListPtr draw, Vector2 center, float size, bool held, bool hovered)
     {
         var half = new Vector2(size * .5f);
-        Part(draw, "WindowA_Button", default, new(28), center - half, center + half, held ? new(.75f, .75f, .75f, 1) : hovered ? White : new(.92f, .92f, .92f, 1));
+        Part(draw, "WindowA_Button", default, new(28), center - half, center + half, Theme.Ink.Mark * (held ? new(.75f, .75f, .75f, 1) : hovered ? White : new(.92f, .92f, .92f, 1)));
     }
 
     // 普通列表项没有渐变过程，指着时直接到位；样子和边栏用同一套，免得一个窗口里有两种悬停。
@@ -330,11 +371,10 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         if (amount <= 0) return;
         // 选中的行保持金色，只加描边，免得灰色盖上去反而变暗
         if (!selected) { Bar(22, amount); Bar(22, amount * .9f); }
-        draw.AddRect(min + new Vector2(s), max - new Vector2(s), U32(new(.46f, .33f, .2f, .55f * Math.Min(1, amount))), 9 * s);
+        var edge = Theme.Ink.RowEdge;
+        draw.AddRect(min + new Vector2(s), max - new Vector2(s), U32(edge with { W = edge.W * Math.Min(1, amount) }), Curve(9 * s));
     }
 
-    // WindowA_BgNormal_HV 这张纸纹的平均颜色
-    private static readonly Vector4 PaperFill = new(0.968f, 0.856f, 0.715f, 1);
     // 快捷搜索的底：游戏窗口同一张纸纹，大圆角，不要边线，外面一圈柔和的阴影。皮肤关着时用用户自己的窗口底色。
     public void Slab(ImDrawListPtr draw, Vector2 min, Vector2 max, float round)
     {
@@ -345,7 +385,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         for (var i = 12; i > 0; i--) { var grow = new Vector2(i * 1.8f * s); draw.AddRectFilled(min - grow + new Vector2(0, 7 * s), max + grow + new Vector2(0, 7 * s), U32(new(0, 0, 0, .022f)), round + grow.X); }
         const string paper = "WindowA_BgNormal_HV"; var texture = Skinned ? resolve(paper) : null;
         // 先垫一层和纸纹同色的圆角底，四个角就用它；纸纹是方块，只铺在圆角以外的地方
-        draw.AddRectFilled(min, max, U32(texture is null ? ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg] with { W = 1 } : PaperFill), round);
+        draw.AddRectFilled(min, max, U32(texture is null ? ImGui.GetStyle().Colors[(int)ImGuiCol.WindowBg] with { W = 1 } : Theme.Ink.Slab), round);
         void Fill(Vector2 low, Vector2 high)
         {
             var tile = Atlas[paper] * s;
@@ -355,8 +395,9 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
                 draw.AddImage(texture!.Value, from, to, Vector2.Zero, (to - from) / tile, U32(White));
             }
         }
-        // 淡入淡出时是半透明的，再叠一层会和四个角深浅不一；纸纹很淡，那零点一秒不铺看不出来
-        if (texture is not null && ImGui.GetStyle().Alpha >= .999f)
+        // 淡入淡出时是半透明的，再叠一层会和四个角深浅不一；纸纹很淡，那零点一秒不铺看不出来。
+        // 透明系列的窗口底本身半透明、也没有纹路，同样不铺
+        if (texture is not null && !Theme.Veiled && ImGui.GetStyle().Alpha >= .999f)
         {
             Fill(new(min.X + round, min.Y), new(max.X - round, max.Y));
             Fill(new(min.X, min.Y + round), new(min.X + round, max.Y - round)); Fill(new(max.X - round, min.Y + round), new(max.X, max.Y - round));
@@ -374,7 +415,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
 
     // 快捷搜索里选中的那一行
     public void Pick(ImDrawListPtr draw, Vector2 min, Vector2 max, float round)
-        => draw.AddRectFilled(min, max, Skinned ? U32(new(.97f, .74f, .24f, .92f)) : ImGui.GetColorU32(ImGuiCol.Header), round);
+        => draw.AddRectFilled(min, max, Skinned ? U32(Theme.Ink.Pick) : ImGui.GetColorU32(ImGuiCol.Header), round);
 
     // 深色菜单里的一行，游戏深色主题用的是半透明的金色
     public void NightRow(ImDrawListPtr draw, Vector2 min, Vector2 max)
@@ -388,8 +429,8 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         var s = Scale; var center = (min.Y + max.Y) * .5f;
         var half = Math.Max(13 * s, (max.Y - min.Y) * .5f - s);
         Vector2 from = new(min.X - 2 * s, center - half), to = new(max.X + 2 * s, center + half + 2 * s);
-        Nine(draw, "ListItemB", new(0, 24), new(48, 28), from, to, new(10, 12, 12, 12), s, White);
-        if (hovered) draw.AddRectFilled(from + new Vector2(3, 2) * s, to - new Vector2(3, 4) * s, Glow, 5 * s);
+        Nine(draw, "ListItemB", new(0, 24), new(48, 28), from, to, new(10, 12, 12, 12), s, Face(false));
+        if (hovered) draw.AddRectFilled(from + new Vector2(3, 2) * s, to - new Vector2(3, 4) * s, Glow, Curve(5 * s));
     }
 
     public enum ArrowKind { Dark, Light, Circle }
@@ -406,7 +447,7 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         // 两张箭头贴图的原始朝向不同：浅色的朝下，深色的朝右。
         var turns = direction switch { ImGuiDir.Right => 0, ImGuiDir.Down => 1, ImGuiDir.Left => 2, _ => 3 };
         if (kind == ArrowKind.Light) { var half = new Vector2(6 * size); Turned(draw, "DropDownA", new(44, 0), new(12), center - half, center + half, (turns + 3) % 4, tint); }
-        else { var half = new Vector2(8 * size); Turned(draw, "ListA", new(16, 0), new(16), center - half, center + half, turns, tint); }
+        else { var half = new Vector2(8 * size); Turned(draw, "ListA", new(16, 0), new(16), center - half, center + half, turns, Theme.Ink.Mark); }
     }
 
     // 滑条：8 高的槽、绿色填充、金属旋钮。竖滑条是同一套贴图转 90 度。
@@ -443,13 +484,13 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
         {
             var x = MathF.Round((min.X + max.X) * .5f);
             Nine(draw, "ScrollBarA", default, size, new(x - 4 * s, min.Y), new(x + 4 * s, max.Y), new(4, 4, 0, 0), s, White);
-            if (hovered) draw.AddRectFilled(new(x - 3 * s, min.Y + s), new(x + 3 * s, max.Y - s), Glow, 3 * s);
+            if (hovered) draw.AddRectFilled(new(x - 3 * s, min.Y + s), new(x + 3 * s, max.Y - s), Glow, Curve(3 * s));
             return;
         }
         var y = MathF.Round((min.Y + max.Y) * .5f); var cap = Math.Min(4 * s, (max.X - min.X) * .5f);
         foreach (var (v, h, a, b) in new[] { (0f, 4f, max.X - cap, max.X), (4f, 8f, min.X + cap, max.X - cap), (12f, 4f, min.X, min.X + cap) })
             if (b > a) Turned(draw, "ScrollBarA", new(0, v), new(8, h), new(a, y - 4 * s), new(b, y + 4 * s), 1, White);
-        if (hovered) draw.AddRectFilled(new(min.X + s, y - 3 * s), new(max.X - s, y + 3 * s), Glow, 3 * s);
+        if (hovered) draw.AddRectFilled(new(min.X + s, y - 3 * s), new(max.X - s, y + 3 * s), Glow, Curve(3 * s));
     }
 
     public void Line(ImDrawListPtr draw, float left, float right, float y)
@@ -494,8 +535,10 @@ internal sealed class GameArt(Func<string, ImTextureID?> resolve)
             case Paper.Dark: Frame(draw, Night + "WindowH_Bg_", min - new Vector2(5, 4) * s, max + new Vector2(5, 8) * s, 16, 16, 16, false, alpha); break;
             case Paper.Menu: Frame(draw, "WindowH_Bg_", min - new Vector2(5, 4) * s, max + new Vector2(5, 8) * s, 16, 16, 16, false, alpha); break;
             case Paper.Tip: Frame(draw, "WindowF_BgNormal_", min - new Vector2(5, 5) * s, max + new Vector2(5, 6) * s, 16, 64, 32, true, alpha); break;
-            // 游戏给正在操作的窗口套一圈黄铜边
-            case Paper.Focused: Frame(draw, "WindowA_BgSelected_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
+            // 游戏给正在操作的窗口套一圈边：浅色和深色是黄铜，经典是银色，透明系列是一层发光的边，要叠在普通底上
+            case Paper.Focused:
+                if (Theme.Veiled) Sheet(draw, Paper.Window, min, max, alpha);
+                Frame(draw, Selected + "_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
             default: Frame(draw, "WindowA_BgNormal_", min - new Vector2(6, 6) * s, max + new Vector2(6, 15) * s, 16, 64, 32, true, alpha); break;
         }
     }

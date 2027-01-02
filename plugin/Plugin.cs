@@ -6,11 +6,11 @@ using Dalamud.Game.Command;
 using Dalamud.Hooking;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Style;
-using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using EorzeaUi.Hosted;
+using EorzeaUi.Themes;
 using EorzeaUi.Windows;
 
 namespace EorzeaUi;
@@ -26,12 +26,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ICommandManager commands;
     private readonly IPluginLog log;
     private readonly IChatGui chat;
-    // 整组加载完才替换，绘制线程不会看到只有一半贴图的状态。
-    private volatile Dictionary<string, IDalamudTextureWrap> textures = [];
-    private readonly StyleModelV1 style = EorzeaStyle.Build(true);
+    private readonly ThemeTextures textures;
+    private readonly Wardrobe wardrobe;
     private readonly Hooker hooker;
     private readonly SkinHooks hooks;
-    private readonly CancellationTokenSource unloading = new();
     private readonly CoreWindows windows;
     private StyleModel? previous;
     private readonly Options options;
@@ -75,7 +73,14 @@ public sealed class Plugin : IDalamudPlugin
         Speak(plugin.UiLanguage); plugin.LanguageChanged += Speak;
         hooker = new(interop);
         options = Options.Load(plugin.ConfigFile); hotkey = new(options);
-        var art = new GameArt(name => textures.TryGetValue(name, out var wrap) ? wrap.Handle : null);
+        textures = new(provider, data, exception =>
+        {
+            // 已经穿着一套就接着用，只有一套都读不出来才关掉皮肤
+            if (textures!.Worn is null) OnFail(exception);
+            else log.Warning(exception, T("界面主题的贴图读不出来，先用原来那套"));
+        });
+        var art = new GameArt(textures.Find);
+        wardrobe = new(art, GameThemes.Light);
         var quick = new QuickSearch(options, hotkey, art, OpenSearch, () => guide!.IsOpen = true, Save);
         // 改键放在卫月设置里；皮肤关着时设置窗口是原版的，没有那一页，就打开插件自己的小窗口
         void ChangeKey() { if (!windows!.ShowSearchPage()) OpenPanel(); }
@@ -97,7 +102,7 @@ public sealed class Plugin : IDalamudPlugin
             if (!version.StartsWith(TestedImGui, StringComparison.Ordinal)) throw new NotSupportedException(F($"ImGui {version} 尚未核对，只支持 {TestedImGui}。"));
             hooks = new(FindCimgui(), hooker, art, OnFail)
             {
-                Base = [.. Enumerable.Range(0, (int)ImGuiCol.Count).Select(i => style.Colors[((ImGuiCol)i).ToString()])],
+                Base = wardrobe.Base,
                 Host = host.Painter,
             };
             hooks.Warn = exception => log.Warning(exception, T("文字按底色换深浅出错，已停用这一项"));
@@ -105,8 +110,7 @@ public sealed class Plugin : IDalamudPlugin
             // 全部入口都记下原函数之后再一起启用，否则绘制线程可能先进到还没准备好的拦截里。
             hooker.Enable();
         }
-        catch { plugin.LanguageChanged -= Speak; hooker.Dispose(); large.Dispose(); throw; }
-        _ = LoadTextures(provider, data);
+        catch { plugin.LanguageChanged -= Speak; hooker.Dispose(); large.Dispose(); textures.Dispose(); throw; }
         commands.AddHandler(Command, help = new CommandInfo(OnCommand) { HelpMessage = Help });
         commands.AddHandler(OldCommand, new CommandInfo(OnCommand) { ShowInHelp = false });
         plugin.UiBuilder.Draw += Tick;
@@ -126,27 +130,6 @@ public sealed class Plugin : IDalamudPlugin
         throw new DllNotFoundException(T("没有找到 Dalamud 正在使用的 cimgui.dll。"));
     }
 
-    private async Task LoadTextures(ITextureProvider provider, IDataManager data)
-    {
-        var loaded = new Dictionary<string, IDalamudTextureWrap>();
-        try
-        {
-            foreach (var name in GameArt.Files)
-            {
-                var high = GameArt.PathFor(name, true);
-                // 自己持有贴图，避免几帧没用到就被 Dalamud 回收，造成界面闪烁。
-                loaded[name] = await provider.GetFromGame(data.FileExists(high) ? high : GameArt.PathFor(name, false)).RentAsync(unloading.Token);
-            }
-            unloading.Token.ThrowIfCancellationRequested();
-            textures = loaded;
-        }
-        catch (Exception exception)
-        {
-            foreach (var wrap in loaded.Values) wrap.Dispose();
-            if (!unloading.IsCancellationRequested) OnFail(exception);
-        }
-    }
-
     // 出错时整套退回普通界面，不留下换了一半的样子。真正的还原在下一次 Tick 里做，不在控件绘制途中改样式。
     private void OnFail(Exception exception) => failure = exception;
 
@@ -162,7 +145,8 @@ public sealed class Plugin : IDalamudPlugin
         if (!options.Skin) halted = false;
         // 样式编辑器按当前 ImGui 样式保存。皮肤开着时点保存会把皮肤颜色写进用户自己的预设，所以编辑期间先让开。
         var on = options.Skin && !halted;
-        var show = on && textures.Count > 0 && !IsOpen("Dalamud 样式编辑器") && !IsOpen("Dalamud Style Editor");
+        Follow();
+        var show = on && textures.Worn is not null && !IsOpen("Dalamud 样式编辑器") && !IsOpen("Dalamud Style Editor");
         windows.Update(on);
         if (show) Dress(); else Restore();
         if (!options.GuideSeen && !guided && show == on && Free()) { guided = true; guide.IsOpen = true; }
@@ -177,14 +161,27 @@ public sealed class Plugin : IDalamudPlugin
     private bool Free() => client.IsLoggedIn && !condition.Any(ConditionFlag.InCombat, ConditionFlag.BoundByDuty, ConditionFlag.BoundByDuty56, ConditionFlag.BoundByDuty95,
         ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene, ConditionFlag.WatchingCutscene78, ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51);
 
+    // 跟着游戏当前的界面主题换。新的一套贴图读好之前继续用旧的，读好后贴图和样式在同一帧一起换
+    private void Follow()
+    {
+        var theme = ActiveTheme.Read() is { } id ? GameThemes.For(id) : textures.Worn ?? GameThemes.Light;
+        if (!textures.Update(theme)) return;
+
+        wardrobe.Wear(theme);
+        hooks.Base = wardrobe.Base;
+
+        // 皮肤正穿着，直接换上新样式。不能走 Dress：它会把旧皮肤当成用户自己的样式记下来
+        if (previous is not null) wardrobe.Apply();
+        log.Information("UI theme: {Theme}", theme.Name);
+    }
+
     private void Dress()
     {
-        var current = ImGui.GetStyle();
         // 登录时的角色样式、关闭样式编辑器都会让 Dalamud 重新套用用户的样式。发现被换掉就记住它，再套回皮肤。
-        if (previous is null || current.Colors[(int)ImGuiCol.WindowBg] != hooks.Base[(int)ImGuiCol.WindowBg] || current.FramePadding != style.FramePadding)
+        if (previous is null || !wardrobe.IsOn)
         {
             previous = StyleModelV1.Get(); hooks.Plain = EorzeaStyle.Plain(previous as StyleModelV1);
-            style.Apply();
+            wardrobe.Apply();
         }
         hooks.Enabled = true;
     }
@@ -227,7 +224,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
-        unloading.Cancel(); plugin.LanguageChanged -= Speak;
+        plugin.LanguageChanged -= Speak;
         plugin.UiBuilder.Draw -= Tick;
         plugin.UiBuilder.OpenMainUi -= OpenSearch;
         plugin.UiBuilder.OpenConfigUi -= OpenPanel;
@@ -236,7 +233,6 @@ public sealed class Plugin : IDalamudPlugin
         Restore();
         hooker.Dispose();
         large.Dispose();
-        foreach (var wrap in textures.Values) wrap.Dispose();
-        unloading.Dispose();
+        textures.Dispose();
     }
 }

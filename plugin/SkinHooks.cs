@@ -152,6 +152,7 @@ internal sealed unsafe class SkinHooks
     private static ref ImGuiContext Context => ref *ImGui.GetCurrentContext().Handle;
     private static Vector4 Color(ImGuiCol slot) => ImGui.GetStyle().Colors[(int)slot];
     private static bool Off => (Context.CurrentItemFlags & ImGuiItemFlags.Disabled) != 0;
+    // 写在按钮、标签这类底上的字，游戏八套主题都用白色
     private Vector4 OnDark(Vector4 ink) => Same(ink, Base[(int)ImGuiCol.Text]) ? Vector4.One : ink;
 
     private bool Active
@@ -285,9 +286,9 @@ internal sealed unsafe class SkinHooks
             var draw = ImGui.GetWindowDrawList(); Vector2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax(); var from = draw.VtxBuffer.Size;
             // 这时还不知道是开是关：两种都画好，提交前按圆点位置隐藏掉不对的那一种。
             var hovered = ImGui.IsItemHovered();
-            GameArt.Switch(draw, (min + max) * .5f, false, hovered);
+            art.Switch(draw, (min + max) * .5f, false, hovered);
             var spare = draw.VtxBuffer.Size;
-            GameArt.Switch(draw, (min + max) * .5f, true, hovered);
+            art.Switch(draw, (min + max) * .5f, true, hovered);
             Later(new(Late.Switch, (nint)draw.Handle, from, spare, draw.VtxBuffer.Size, min, max, 0, 0, 0, '\0'));
         });
         return pressed;
@@ -646,13 +647,15 @@ internal sealed unsafe class SkinHooks
     }
 
     // 插件做了深色窗口、配了浅色文字，却没指定菜单、下拉框的底色，因为它们本来就是深色的（DACT 悬浮窗的右键菜单就是这样）。
-    // 皮肤把那些底色换成米色，浅色字就看不清了。反过来，只指定了深色底、文字沿用默认颜色的窗口，深棕色字也看不清。
-    // 这两种窗口，凡是插件没指定的颜色都用回用户自己的样式。
+    // 浅色主题把那些底色换成浅的，浅色字就看不清了。反过来，只指定了深色底、文字沿用默认颜色的窗口，深色字也看不清。
+    // 这两种窗口，凡是插件没指定的颜色都用回用户自己的样式。换回去也不会更清楚的就不换，比如深色主题上本来就是浅色字。
     private bool Unreadable(ImGuiCol back)
     {
         var ink = Color(ImGuiCol.Text); var fill = Color(back);
         if (end is null || ink.W < .1f) return false;
-        return Contrast(ink, Base[(int)back]) < 2.2f || Untouched(ImGuiCol.Text) && fill.W > .3f && Contrast(ink, fill) < 2.2f;
+        bool Helps(float now, float then) => now < 2.2f && then > now;
+        return Helps(Contrast(ink, Base[(int)back]), Contrast(ink, Plain[(int)back]))
+            || Untouched(ImGuiCol.Text) && fill.W > .3f && Helps(Contrast(ink, fill), Contrast(Plain[(int)ImGuiCol.Text], fill));
     }
 
     private byte OnNight(byte* name, byte* open, int flags, bool popup)
@@ -703,7 +706,7 @@ internal sealed unsafe class SkinHooks
         if (slot != (int)ImGuiCol.Text || !Enabled || !InNotice) { pushColor!(slot, color); return; }
         var ink = *color;
         // 只换白和浅灰，插件自己加进通知里的彩色字不动。标题和正文是 0.9 以上，时间和来源是 0.8，换完仍分深浅。
-        if (Math.Min(ink.X, Math.Min(ink.Y, ink.Z)) > .75f && Math.Abs(ink.X - ink.Z) < .02f) ink = (ink.X > .85f ? Base[(int)ImGuiCol.Text] : EorzeaStyle.Muted) with { W = ink.W };
+        if (Math.Min(ink.X, Math.Min(ink.Y, ink.Z)) > .75f && Math.Abs(ink.X - ink.Z) < .02f) ink = (ink.X > .85f ? Base[(int)ImGuiCol.Text] : art.Theme.Palette.Muted) with { W = ink.W };
         pushColor!(slot, &ink);
     }
 
@@ -773,6 +776,26 @@ internal sealed unsafe class SkinHooks
 
     private void Dawn() { var colors = ImGui.GetStyle().Colors; foreach (var (slot, color) in night.Pop().Saved) colors[slot] = color; }
 
+    // 玩家是不是正在操作这个窗口。点在列表、侧栏这类子窗口里时，焦点记在子窗口身上，只看一层会认不出来，铜框就没了。
+    internal static bool Operating(ImGuiWindowPtr window)
+    {
+        var focused = Context.NavWindow;
+        return focused != null && Outermost(focused) == Outermost(window.Handle);
+    }
+
+    // 子窗口往上找窗口，菜单和对话框往上找打开它的窗口。两种会互相套着，要一直找到不再变为止。
+    private static ImGuiWindow* Outermost(ImGuiWindow* window)
+    {
+        ImGuiWindow* last = null;
+        while (window != last)
+        {
+            last = window;
+            window = window->RootWindow->RootWindowPopupTree;
+        }
+
+        return window;
+    }
+
     private byte OnBegin(byte* name, byte* open, int flags)
     {
         Tighten();
@@ -811,8 +834,11 @@ internal sealed unsafe class SkinHooks
         if (note) notice = window.ID;
         if (!paper) return result;
         // 和游戏一样，正在操作的窗口有黄铜边。使用说明和通知是一闪而过的弹出界面，用户要极简，不加；快捷搜索自己画底，不走这里。
-        var nav = Context.NavWindow;
-        if (sheet == GameArt.Paper.Window && !popup && !note && !title.EndsWith("###EorzeaUiGuide"u8) && nav != null && nav->RootWindowPopupTree == window.RootWindowPopupTree) sheet = GameArt.Paper.Focused;
+        if (sheet == GameArt.Paper.Window && !popup && !note && !title.EndsWith("###EorzeaUiGuide"u8) && Operating(window))
+        {
+            sheet = GameArt.Paper.Focused;
+        }
+
         var bar = !popup && (kind & ImGuiWindowFlags.NoTitleBar) == 0 && !window.Collapsed;
         Safe(() => Behind(window, () =>
         {

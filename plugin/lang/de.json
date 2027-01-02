@@ -504,6 +504,7 @@
   "音频": "Audio",
   "提示框": "Tooltips",
   "插件安装器换画法出错，先用卫月原来的样子": "Der Plugin-Installer konnte nicht umgestaltet werden, das Original wird verwendet",
+  "界面主题的贴图读不出来，先用原来那套": "Die Texturen des UI-Designs konnten nicht geladen werden, das bisherige Design bleibt",
   "收起侧栏": "Leiste einklappen",
   "展开侧栏": "Leiste ausklappen",
   "我的插件": "Meine Plugins",

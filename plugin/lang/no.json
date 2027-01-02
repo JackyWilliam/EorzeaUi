@@ -504,6 +504,7 @@
   "音频": "Lyd",
   "提示框": "Verktøytips",
   "插件安装器换画法出错，先用卫月原来的样子": "Kunne ikke endre utseendet på plugininstallatøren, så originalen brukes",
+  "界面主题的贴图读不出来，先用原来那套": "Kunne ikke laste teksturene for UI-temaet, så det forrige beholdes",
   "收起侧栏": "Skjul sidefelt",
   "展开侧栏": "Vis sidefelt",
   "我的插件": "Mine plugins",

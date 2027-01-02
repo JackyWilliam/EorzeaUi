@@ -4,17 +4,19 @@ using Dalamud.Bindings.ImGui;
 namespace EorzeaUi;
 
 // 文字和底色分不清时自动换深浅：底太深换浅字，底太浅换深字。
-// 插件是按自己的配色写死颜色的，皮肤把底换成米色纸面或深色按钮后就会对不上；逐个控件去猜管不完，
+// 插件是按自己的配色写死颜色的，皮肤把底换成游戏的窗口和按钮后就会对不上；逐个控件去猜管不完，
 // 所以等一帧画完，照实际的绘制先后算出每段字下面到底是什么颜色，再决定要不要改。
 // 只改看不清的，看得清的一律不动；底下是图片、说不准颜色的也不动。
 internal sealed unsafe class Readable(GameArt art)
 {
     // 低于这个数才算看不清：纸面上最淡的正常灰字也有 2.8；深底上同样的数值看着更暗，所以标准高一些。
     private static float Faint(float back) => back < .2f ? 3.5f : 2.4f;
+    // 深色主题上，白字有这么清楚就用白字，不换成深字。旁边的字都是白的，单独一段变黑会很突兀
+    private const float Plenty = 3;
     // 改过以后，带颜色的字要达到的清楚程度
     private const float Legible = 4;
     // 平常底色的明度，用来估计“这个字原本有多清楚”，改完尽量保持主次
-    private static readonly float Paper = Light(new Vector4(.97f, .86f, .72f, 1));
+    private float Paper => Light(art.Theme.Ink.Slab);
 
     private readonly record struct Surface(Vector2 Min, Vector2 Max, Vector4 Color);
     private readonly record struct Run(int Start, int End);
@@ -172,16 +174,17 @@ internal sealed unsafe class Readable(GameArt art)
         return false;
     }
 
-    private static Vector4 Pick(Vector4 ink, ReadOnlySpan<float> backs)
+    private Vector4 Pick(Vector4 ink, ReadOnlySpan<float> backs)
     {
+        var deep = art.Theme.Ink.Deep;
         var mean = 0f; foreach (var back in backs) mean += back / backs.Length;
         // 选能拉开更大差距的那一头
-        var up = 1.05f / mean > mean / Light(EorzeaStyle.GameText); var most = up ? 1.05f / mean : mean / Light(EorzeaStyle.GameText);
+        var up = 1.05f / mean > mean / Light(deep) || !art.Theme.Bright && 1.05f / mean >= Plenty; var most = up ? 1.05f / mean : mean / Light(deep);
         var grey = Math.Max(ink.X, Math.Max(ink.Y, ink.Z)) - Math.Min(ink.X, Math.Min(ink.Y, ink.Z)) < .2f;
         // 正文和灰字：原来在自己的底上有多清楚，换过来还是多清楚，标题和说明才分得出主次。带颜色的字只求看清，尽量留住颜色。
         var usual = up ? Ratio(Light(ink), Paper) : Ratio(Light(ink), .06f);
         var goal = Math.Min(grey ? Math.Max(usual, Legible) : Legible, usual > 7 ? most : most * .8f);
-        var end = up ? Vector4.One : grey ? EorzeaStyle.GameText : new(0, 0, 0, 1);
+        var end = up ? Vector4.One : grey ? deep : new(0, 0, 0, 1);
         for (var i = 1; i <= 20; i++) { var made = Vector4.Lerp(ink, end, i / 20f); if (Ratio(Light(made), mean) >= goal) return made; }
         return end;
     }

@@ -230,7 +230,7 @@ internal sealed class PluginList(IInstallerList list, IPluginActions actions, Pl
             var text = T("更新");
             Place(ImGuiHelpers.GetButtonSize(text).X);
             using (ImRaii.Disabled(!actions.Ready || actions.Busy))
-            using (Buttons.Main())
+            using (Buttons.Main(art))
             {
                 if (ImGui.Button(text)) actions.Update(update);
             }

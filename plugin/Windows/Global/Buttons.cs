@@ -10,9 +10,6 @@ namespace EorzeaUi.Windows;
 // 安装器里反复用到的几种按钮。列表每行都有好几个，全画成游戏的深色圆按钮会喧宾夺主，所以次要的只留图标。
 internal static class Buttons
 {
-    // 主要操作的橙色；皮肤会把它叠在游戏按钮上
-    private static readonly Vector4 Accent = new(.95f, .52f, .10f, .9f);
-
     // 皮肤把绿色底的图标按钮画成“已开启”，套一圈金环
     private static readonly Vector4 On = new(.36f, .72f, .36f, 1);
 
@@ -47,6 +44,6 @@ internal static class Buttons
         return pressed;
     }
 
-    // 这一处最该点的那个按钮
-    public static ImRaii.ColorDisposable Main() => ImRaii.PushColor(ImGuiCol.Button, Accent);
+    // 这一处最该点的那个按钮，皮肤会把这个颜色叠在游戏按钮上
+    public static ImRaii.ColorDisposable Main(GameArt art) => ImRaii.PushColor(ImGuiCol.Button, art.Theme.Ink.Main);
 }

@@ -36,11 +36,15 @@ internal sealed class HostPalette
         return before;
     }
 
-    // 安装器每帧开头会重新算一遍颜色，所以要在它算完以后、动笔之前来读
-    public void Read()
+    // 安装器每帧开头会重新算一遍颜色，所以要在它算完以后、动笔之前来读。bright 是底色偏浅的主题
+    public void Read(bool bright)
     {
-        Soften("TextSecondary", .88f);
-        Soften("TextMuted", .74f);
+        if (bright)
+        {
+            Soften("TextSecondary", .88f);
+            Soften("TextMuted", .74f);
+        }
+
         colors = named.ToDictionary(x => x.Key, x => (Vector4)x.Value.GetValue(null)!);
     }
 
@@ -51,7 +55,7 @@ internal sealed class HostPalette
 
     public bool Is(Vector4 color, string name) => colors.TryGetValue(name, out var known) && ImGui.ColorConvertFloat4ToU32(known) == ImGui.ColorConvertFloat4ToU32(color);
 
-    // 次要文字原来是把正文颜色调淡。深色底上够清楚，羊皮纸上就太浅了，这里加深一点。
+    // 次要文字原来是把正文颜色调淡。深色底上够清楚，浅色底上就太淡了，这里加深一点。
     private void Soften(string name, float least)
     {
         if (!named.TryGetValue(name, out var property) || property.SetMethod is null) return;

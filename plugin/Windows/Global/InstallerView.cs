@@ -37,7 +37,7 @@ internal sealed class InstallerView
         side = new(installer.Pages, art, kit.Quick, options, save);
         wait = new(installer.Progress, art);
         plugins = new(installer.List, installer.Actions, installer.Images, art, options);
-        detail = new(installer.Actions, installer.Images, heading);
+        detail = new(installer.Actions, installer.Images, art, heading);
     }
 
     private static float Scale => ImGuiHelpers.GlobalScale;
@@ -166,7 +166,7 @@ internal sealed class InstallerView
             // 按钮上的字由卫月定，随更新的进度变，所以按上一帧的宽度靠右放
             end -= updateWidth + gap;
             ImGui.SetCursorPos(new(end, start.Y));
-            using (Buttons.Main()) tools.DrawUpdateAll();
+            using (Buttons.Main(art)) tools.DrawUpdateAll();
             updateWidth = ImGui.GetItemRectSize().X;
         }
 

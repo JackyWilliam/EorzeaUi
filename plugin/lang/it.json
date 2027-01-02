@@ -504,6 +504,7 @@
   "音频": "Audio",
   "提示框": "Suggerimenti",
   "插件安装器换画法出错，先用卫月原来的样子": "Impossibile ridisegnare l'installer dei plugin, viene usato l'aspetto originale",
+  "界面主题的贴图读不出来，先用原来那套": "Impossibile caricare le texture del tema dell'interfaccia, resta quello precedente",
   "收起侧栏": "Comprimi menu",
   "展开侧栏": "Espandi menu",
   "我的插件": "I miei plugin",

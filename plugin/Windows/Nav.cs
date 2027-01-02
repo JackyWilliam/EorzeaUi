@@ -15,17 +15,6 @@ internal sealed class Nav(GameArt art)
 
     public static float RowHeight => 26 * GameArt.Scale;
 
-    // 要引起注意的实底小标签：橙底白字，颜色与开关打开时的橙色同一系，压深一点才看得清白字。at 是右端中点。
-    public static float BadgeWidth(string text) => ImGui.CalcTextSize(text).X + 14 * GameArt.Scale;
-
-    public static void Badge(ImDrawListPtr draw, Vector2 at, string text)
-    {
-        var s = GameArt.Scale; var high = ImGui.GetTextLineHeight() + 2 * s; Vector2 max = new(at.X, MathF.Round(at.Y + high * .5f)), min = new(max.X - BadgeWidth(text), max.Y - high);
-        draw.AddRectFilled(min, max, ImGui.GetColorU32(new Vector4(.80f, .36f, .05f, 1)), high * .5f);
-        draw.AddRect(min, max, ImGui.GetColorU32(new Vector4(.42f, .2f, .06f, .8f)), high * .5f);
-        draw.AddText(new(min.X + 7 * s, min.Y + s), ImGui.GetColorU32(Vector4.One), text);
-    }
-
     // 刚画的这一行名称是否省略了一截
     public bool Cut { get; private set; }
 
@@ -61,11 +50,11 @@ internal sealed class Nav(GameArt art)
         }
         // 指着时文字会往右让一点，按让过去以后的位置算放不放得下
         var name = label.Split("##")[0]; float room = max.X - 8 * s, start = x + 4 * s * (1 - amount);
-        if (brief is not null && badge && start + ImGui.CalcTextSize(name).X > room - BadgeWidth(tail!) - 6 * s) tail = brief;
+        if (brief is not null && badge && start + ImGui.CalcTextSize(name).X > room - GameArt.BadgeWidth(tail!) - 6 * s) tail = brief;
         if (tail is not null)
         {
-            var width = badge ? BadgeWidth(tail) : ImGui.CalcTextSize(tail).X;
-            if (badge) Badge(draw, new(room, middle), tail);
+            var width = badge ? GameArt.BadgeWidth(tail) : ImGui.CalcTextSize(tail).X;
+            if (badge) art.Badge(draw, new(room, middle), tail);
             else draw.AddText(new(room - width, middle - ImGui.GetTextLineHeight() * .5f), ImGui.GetColorU32(ImGuiCol.TextDisabled), tail);
             room -= width + 6 * s;
         }
@@ -100,7 +89,7 @@ internal sealed class Nav(GameArt art)
         else Plain(draw, min, min + size, selected, false, amount);
         var middle = min + size * .5f;
         Symbol(draw, icon, middle, selected, ink);
-        if (dot) draw.AddCircleFilled(middle + new Vector2(9, -7) * s, 3.5f * s, ImGui.GetColorU32(new Vector4(.80f, .36f, .05f, 1)), 16);
+        if (dot) art.Dot(draw, middle + new Vector2(9, -7) * s);
         return pressed;
     }
 

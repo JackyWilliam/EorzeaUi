@@ -17,7 +17,7 @@ using Dalamud.Plugin.Internal.Types.Manifest;
 namespace EorzeaUi.Windows;
 
 // 安装器右侧：点开的插件。名字和操作固定在上方，介绍、命令、信息分几页。
-internal sealed class PluginDetail(IPluginActions actions, PluginImageCache images, Heading heading)
+internal sealed class PluginDetail(IPluginActions actions, PluginImageCache images, GameArt art, Heading heading)
 {
     private int picture;
     private float feedbackWidth;
@@ -222,7 +222,7 @@ internal sealed class PluginDetail(IPluginActions actions, PluginImageCache imag
             var caption = actions.Ready ? F($"更新到 v{update.EffectiveVersion}") : T("等待插件列表刷新");
             Place(ImGuiHelpers.GetButtonSize(caption).X);
             using (ImRaii.Disabled(!actions.Ready || actions.Busy))
-            using (Buttons.Main())
+            using (Buttons.Main(art))
             {
                 if (ImGui.Button(caption)) actions.Update(update);
             }
@@ -274,7 +274,7 @@ internal sealed class PluginDetail(IPluginActions actions, PluginImageCache imag
     {
         var caption = Manager.SafeMode ? T("安全模式下无法安装") : actions.Ready ? T("安装") : T("等待插件列表刷新");
         using (ImRaii.Disabled(Manager.SafeMode || !actions.CanInstall || !actions.Ready || actions.Unusable(manifest)))
-        using (Buttons.Main())
+        using (Buttons.Main(art))
         {
             if (ImGui.Button(caption, new Vector2(Math.Max(140 * Scale, ImGuiHelpers.GetButtonSize(caption).X), 0))) actions.Install(manifest);
         }

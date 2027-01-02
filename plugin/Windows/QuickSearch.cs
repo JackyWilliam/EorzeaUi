@@ -29,7 +29,7 @@ internal sealed class QuickSearch(Options options, SearchHotkey hotkey, GameArt 
         var keys = SearchHotkey.Name(options.Key, options.Modifiers); var size = MathF.Round(ImGui.GetFontSize() * .82f); var text = ImGui.CalcTextSize(keys) * (size / ImGui.GetFontSize());
         Vector2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax(); var s = ImGuiHelpers.GlobalScale;
         if (text.X > width - ImGui.CalcTextSize(T("快捷搜索")).X - 48 * s) return;
-        var ink = art.Skinned ? GameArt.Cream with { W = .8f } : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
+        var ink = art.Skinned ? art.Theme.Ink.Note with { W = .8f } : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled];
         ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), size, new(MathF.Round(max.X - text.X - 11 * s), MathF.Round((min.Y + max.Y - text.Y) * .5f)), ImGui.GetColorU32(ink), keys);
     }
 

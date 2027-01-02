@@ -33,7 +33,6 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
 {
     // 皮肤用绿色底表示“已开启”的图标按钮，画成套金环的样子
     private static readonly Vector4 On = new(.36f, .72f, .36f, 1);
-    private static readonly Vector4 Main = new(.95f, .52f, .10f, .9f);
     private static readonly Vector4 Danger = new(.86f, .16f, .10f, 1);
 
     private readonly record struct Box(nint Draw, Vector2 Min, Vector2 Max, uint Color, float Rounding, ImDrawFlags Flags);
@@ -79,7 +78,7 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
     {
         if (palette.Is(fill, "Control")) return null;
         if (palette.Is(fill, "Selected")) return On;
-        if (palette.Is(fill, "AccentFill")) return Main;
+        if (palette.Is(fill, "AccentFill")) return art.Theme.Ink.Main;
         // 危险按钮的底是很淡的错误色，直接叠在深色按钮上看不出来
         if (palette["Error"] is { } error && Vector3.Distance(new(fill.X, fill.Y, fill.Z), new(error.X, error.Y, error.Z)) < .01f) return Danger;
         return fill;
@@ -110,6 +109,9 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
         }
 
         if (size.Y < 14 * s) return false;
+
+        // 整块的面板和一行的悬停底有时算出来是同一种颜色，靠高矮区分：列表里最高的一行也不到这么高
+        if (size.Y > 160 * s && Panel(draw, min, max, color, rounding, flags)) return true;
         if (Card(draw, min, max, color)) return true;
         if (palette.Is(color, "Selected"))
         {
@@ -124,6 +126,12 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
             return true;
         }
         if (palette.Is(color, "Control")) return Control(draw, min, max, flags);
+        return Panel(draw, min, max, color, rounding, flags);
+    }
+
+    // 侧栏和详情栏的底：照原样铺，在和列表相接的那一边加一道竖着的刻痕
+    private bool Panel(ImDrawListPtr draw, Vector2 min, Vector2 max, uint color, float rounding, ImDrawFlags flags)
+    {
         if (palette.Is(color, "Sunken"))
         {
             sideEnd = max.X;
@@ -159,7 +167,7 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
         track = null;
         var half = (box.Max.Y - box.Min.Y) * .5f;
         var on = Math.Clamp((center.X - box.Min.X - half) / (box.Max.X - box.Min.X - half * 2), 0, 1);
-        GameArt.Switch(draw, (box.Min + box.Max) * .5f, on, ImGui.IsItemHovered());
+        art.Switch(draw, (box.Min + box.Max) * .5f, on, ImGui.IsItemHovered());
         return true;
     }
 
@@ -181,8 +189,7 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
             return true;
         }
 
-        // 强调色是橙的，写在金色的选中行上分不清，那里用正文颜色
-        if (gold is { } row && palette.Is(color, "AccentText") && Inside(row.Min, row.Max, middle) && palette["Text"] is { } ink)
+        if (gold is { } row && Inside(row.Min, row.Max, middle) && OnChosen(color) is { } ink)
         {
             draw.AddText(font, size, at, ImGui.GetColorU32(ink), words);
             return true;
@@ -191,7 +198,7 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
         // 侧栏里“可更新”的数量换成醒目的小标签
         if (at.X < sideEnd && palette.Is(color, "AccentText") && words.All(char.IsAsciiDigit))
         {
-            Nav.Badge(draw, new(at.X + room.X + 4 * GameArt.Scale, at.Y + room.Y * .5f), words);
+            art.Badge(draw, new(at.X + room.X + 4 * GameArt.Scale, at.Y + room.Y * .5f), words);
             return true;
         }
 
@@ -204,12 +211,25 @@ internal sealed class HostPainter(GameArt art, HostPalette palette, Heading head
         return false;
     }
 
+    // 写在选中行上的字要换成的颜色，空就是不用换
+    private Vector4? OnChosen(uint color)
+    {
+        if (palette["Text"] is not { } text) return null;
+
+        // 强调色和选中行的底是同一种颜色，分不清，用正文颜色
+        if (palette.Is(color, "AccentText")) return text;
+
+        // 深色主题的选中行比窗口底亮得多，调淡过的次要文字在上面看不清
+        var faded = palette.Is(color, "TextSecondary") || palette.Is(color, "TextMuted");
+        return faded && !art.Theme.Bright ? text with { W = .92f } : null;
+    }
+
     // 他每帧开头先算颜色再画，所以等第一笔来了再读
     private void Start()
     {
         if (started) return;
         started = true;
-        palette.Read();
+        palette.Read(art.Theme.Bright);
     }
 
     private static Box Keep(ImDrawListPtr draw, Vector2 min, Vector2 max, uint color, float rounding, ImDrawFlags flags)

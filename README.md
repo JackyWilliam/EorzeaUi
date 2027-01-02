@@ -22,6 +22,7 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 
 ## 功能
 
+- **跟着游戏的界面主题换**：游戏里选的是深色、浅色、最终幻想经典，还是透明蓝、白、绿、灰、粉，FFUI 就用哪一套，不用另外设置。
 - **皮肤**：窗口、按钮、进度条、下拉栏、标签页、复选框、滑条和菜单，都用本机游戏里的界面贴图画。贴图在运行时读取，不随插件分发，也不在这个仓库里。
 - **文字自动换深浅**：按每段字下面实际的颜色判断，底太深换浅字，底太浅换深字；看得清的、带描边的和压在图片上的不动。
 - **重排的窗口**：插件安装器、卫月设置、日志窗口、标题菜单、开发者工具、样式编辑器、插件性能。
@@ -35,6 +36,7 @@ https://raw.githubusercontent.com/JackyWilliam/DalamudActCompatRepo/main/pluginm
 | --- | --- |
 | `loader/` | 卫月直接加载的入口，只负责认出是国服还是国际服，再加载对应的那份界面 |
 | `plugin/` | 界面本体，同一份源码按国服、国际服各编译一次。`SkinHooks.cs` 拦截 ImGui 绘制，`GameArt.cs` 画游戏贴图，`Windows/` 是重排的窗口和快捷搜索；两边卫月不一样的地方只放在 `Windows/Compat.cs` |
+| `plugin/Themes/` | 界面主题。`GameThemes.cs` 是八套主题的数据（贴图目录、配色、各种底的平均颜色），游戏以后加新主题只要在这里加一份；`ActiveTheme.cs` 读游戏正在用哪套，`ThemeTextures.cs` 在后台读贴图、整套换上，`Wardrobe.cs` 让样式和贴图同一帧一起换 |
 | `plugin/Hosted/` | 托管卫月自己的窗口，国服的插件安装器走这里。`DrawTap.cs` 只在画这个窗口时接管 ImGui 绑定库的几个绘制函数，`HostPalette.cs` 按名字读出它用的颜色，`HostPainter.cs` 看颜色和形状认出是哪种控件，换成游戏的样子；认不出来的照原样画 |
 | `plugin/Windows/Global/` | 国际服的插件安装器，按国服新版的排法重新排版。画面只认 `Installer.cs` 里的接口，由 `InstallerGlobal.cs` 对接卫月 |
 | `plugin/lang/` | 各语言的译文。源码里直接写中文，这里按中文原文对照；改了中文，每个文件里对应的那一条也要改 |
@@ -62,7 +64,7 @@ dotnet build loader\EorzeaUi.csproj -c Release
 bash check.sh
 ```
 
-国服、国际服各跑五组检查，再用两边卫月自己的加载器各加载一次安装包，最后换各种语言把每个窗口走一遍，看有没有缺字、切断和相叠，一共一分多钟。`preview/lang.py` 单独核对译文有没有漏。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
+国服、国际服各跑六组检查，再用两边卫月自己的加载器各加载一次安装包，最后换各种语言把每个窗口走一遍，看有没有缺字、切断和相叠，一共两分钟左右。最后七套非浅色的界面主题再各跑一遍，`preview/themes.py` 会列出“浅色里看得清、换了主题就看不清”的字。`preview/lang.py` 单独核对译文有没有漏。渲染结果在 `out/` 和 `out/Global/`；`bash check.sh "" Global` 只跑一边。`contrast.py out 旧图目录` 逐段量文字和底色的差距，列出比旧图变差的字。检查依赖本机环境，换电脑要改路径：
 
 - `check.sh`、`run-windows.ps1`：.NET SDK 和游戏 `sqpack` 的位置。
 - `preview/Preview.csproj`：DACT 源码的位置，要用到它测试里的两个渲染文件。
